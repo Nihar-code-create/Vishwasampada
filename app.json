@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "fluidglassapp",
-    "slug": "fluidglassapp",
+    "name": "vishwasampada",
+    "slug": "vishwasampada",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -15,10 +15,25 @@
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      }
+      },
+      "permissions": [
+        "android.permission.QUERY_ALL_PACKAGES"
+      ],
+      "package": "com.vishwasampada.app"
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      "expo-video",
+      "expo-font",
+      "expo-dev-client"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "c73453b3-7965-4bf1-aeb0-458a32e64d85"
+      }
+    },
+    "owner": "nihar_17"
   }
 }
