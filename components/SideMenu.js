@@ -162,7 +162,7 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
     });
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'}>
+    <View style={styles.root} pointerEvents={visible ? 'auto' : 'none'}>
       <Animated.View style={[styles.backdrop, backdropStyle]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
@@ -277,6 +277,17 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
 }
 
 const styles = StyleSheet.create({
+  // On Android, a plain position:absolute sibling isn't reliably stacked
+  // above other content by JSX order alone — it needs an explicit zIndex
+  // *and* elevation (same reasoning as StreakCelebration/WaterAlarmModal's
+  // overlays). Without this the menu could render behind page content
+  // (e.g. BottomBar's own elevation, or a GlassSurface's blur layer) and
+  // swallow taps meant for it instead of reaching its rows.
+  root: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 998,
+    elevation: 998,
+  },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: '#000000',
