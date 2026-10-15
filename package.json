@@ -10,6 +10,7 @@
     "babel-preset-expo": "~54.0.10",
     "country-state-city": "^3.2.1",
     "expo": "^54.0.0",
+    "expo-asset": "~12.0.13",
     "expo-audio": "~1.1.1",
     "expo-blur": "~15.0.8",
     "expo-build-properties": "~1.0.10",
