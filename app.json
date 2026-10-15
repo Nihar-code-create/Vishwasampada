@@ -11,15 +11,12 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#080808",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "permissions": [
-        "android.permission.QUERY_ALL_PACKAGES"
-      ],
-      "package": "com.vishwasampada.app"
+      "package": "com.vishwasampada"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -27,7 +24,27 @@
     "plugins": [
       "expo-video",
       "expo-font",
-      "expo-dev-client"
+      "expo-dev-client",
+      "./plugins/withStrictModeAccessibility",
+      "./plugins/withLauncherQueries",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Vishwasampada needs access to your photos so you can upload your CAP tutor ID card.",
+          "cameraPermission": "Vishwasampada needs access to your camera so you can photograph your CAP tutor ID card."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "-keepattributes *Annotation*\n-dontwarn com.razorpay.**\n-keep class com.razorpay.** {*;}\n-optimizations !method/inlining/\n-keepclasseswithmembers class * {\n  public void onPayment*(...);\n}",
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "expo-audio",
+      "expo-notifications"
     ],
     "extra": {
       "eas": {

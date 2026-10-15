@@ -1,18 +1,59 @@
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { Country, State, City } from 'country-state-city';
 import GlassSurface from './GlassSurface';
 import Avatar from './Avatar';
 import SignInPrompt from './SignInPrompt';
+import AvatarCropperModal from './AvatarCropperModal';
 import { COLORS, FONTS } from '../constants/theme';
 import { PFP_NUMBERS } from '../constants/avatars';
+import { REQUIRES_SCHOOL, occupationInfo } from '../constants/occupations';
 import { useAuth } from '../contexts/AuthContext';
 import { useStreak } from '../contexts/StreakContext';
-import { deleteAccount, updateAvatar, updateProfileDetails } from '../lib/profile';
+import { deleteAccount, updateAvatar, updateAvatarPhoto, updateProfileDetails, updateProfileVisibility } from '../lib/profile';
+import { getBaseUrl, setBaseUrl } from '../lib/serverConfig';
 
 const MAX_SUGGESTIONS = 5;
+
+// Picks a photo from the gallery — no native crop here, since
+// AvatarCropperModal below is the in-app drag-to-reposition/pinch-to-zoom
+// cropper the user adjusts the square framing with. Imported lazily: this
+// native module only exists once the app has been rebuilt with it
+// included, and a top-level import would crash older builds.
+async function pickAvatarPhoto() {
+  let ImagePicker;
+  try {
+    ImagePicker = await import('expo-image-picker');
+  } catch {
+    return { error: new Error('Photo upload needs an app update. Please try again after the app is updated.') };
+  }
+  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!permission.granted) {
+    return { error: new Error('Photo library permission is required to choose a picture.') };
+  }
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    quality: 1,
+  });
+  if (result.canceled || !result.assets?.[0]) return { uri: null, error: null };
+  return { uri: result.assets[0].uri, error: null };
+}
+
+// Resizes + compresses the already-cropped photo right before it's
+// uploaded (triggered by the user tapping Upload, not right after cropping).
+async function compressAvatarPhoto(uri) {
+  let ImageManipulator, SaveFormat;
+  try {
+    ({ ImageManipulator, SaveFormat } = await import('expo-image-manipulator'));
+  } catch {
+    return { error: new Error('Photo upload needs an app update. Please try again after the app is updated.') };
+  }
+  const rendered = await ImageManipulator.manipulate(uri).resize({ width: 512, height: 512 }).renderAsync();
+  const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.6, base64: true });
+  return { asset: { base64: saved.base64, mimeType: 'image/jpeg' }, error: null };
+}
 
 function filterByName(list, query) {
   const q = query.trim().toLowerCase();
@@ -37,8 +78,17 @@ function formFromProfile(profile) {
     state,
     stateCode: stateMatch?.isoCode ?? '',
     city: profile?.city ?? '',
+    schoolName: profile?.school_name ?? '',
+    schoolClass: profile?.school_class ?? '',
+    rollNumber: profile?.roll_number ?? '',
   };
 }
+
+const TUTOR_STATUS_LABEL = {
+  pending: 'Pending verification',
+  verified: 'Verified',
+  denied: 'Not approved',
+};
 
 function DetailRow({ label, value }) {
   return (
@@ -79,20 +129,60 @@ function LocationField({ label, value, onChangeText, onFocus, active, suggestion
 }
 
 export default function AccountPage() {
-  const { user, profile, refreshProfile, signOut } = useAuth();
+  const { user, profile, profileError, refreshProfile, signOut } = useAuth();
   const { streak } = useStreak();
   const [mode, setMode] = useState('view');
   const [form, setForm] = useState(() => formFromProfile(profile));
   const [activeField, setActiveField] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectingNumber, setSelectingNumber] = useState(null);
+  const [cropperUri, setCropperUri] = useState(null);
+  const [pendingPhotoUri, setPendingPhotoUri] = useState(null);
+  const [pickingPhoto, setPickingPhoto] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  const [updatingVisibility, setUpdatingVisibility] = useState(false);
 
   const [deleteStage, setDeleteStage] = useState('none');
   const [deletePassword, setDeletePassword] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+
+  const [serverUrl, setServerUrl] = useState('');
+  const [editingServerUrl, setEditingServerUrl] = useState(false);
+  const [serverUrlInput, setServerUrlInput] = useState('');
+  const [serverUrlError, setServerUrlError] = useState('');
+  const [savingServerUrl, setSavingServerUrl] = useState(false);
+
+  useEffect(() => {
+    getBaseUrl().then((url) => setServerUrl(url || ''));
+  }, []);
+
+  const startEditingServerUrl = () => {
+    setServerUrlInput(serverUrl);
+    setServerUrlError('');
+    setEditingServerUrl(true);
+  };
+
+  const saveServerUrl = async () => {
+    const trimmed = serverUrlInput.trim();
+    if (!trimmed) {
+      setServerUrlError('Enter a server address.');
+      return;
+    }
+    const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+    setSavingServerUrl(true);
+    // Switching backends means the current session's tokens belong to a
+    // different server than the one we're about to talk to, so sign out
+    // rather than leave the app sending a now-meaningless token.
+    await setBaseUrl(withScheme);
+    await signOut();
+    setServerUrl(withScheme);
+    setSavingServerUrl(false);
+    setEditingServerUrl(false);
+  };
 
   // Reached directly from the bottom bar now, so a signed-out visitor can
   // land here — every hook above still runs unconditionally either way.
@@ -100,11 +190,40 @@ export default function AccountPage() {
     return <SignInPrompt message="Sign in to view and manage your account." />;
   }
 
+  // Previously fell straight through to the normal view even when the
+  // profile fetch had failed, rendering every field as an empty "—" with
+  // no indication anything was wrong. Show the actual error instead, with
+  // a way to retry, while still signed in.
+  if (!profile) {
+    return (
+      <GlassSurface radius={22} intensity={45} contentStyle={styles.errorCard}>
+        {profileError ? (
+          <>
+            <Text style={styles.errorTitle}>Couldn&rsquo;t load your account</Text>
+            <Text style={styles.errorMessage}>{profileError.message || 'Something went wrong.'}</Text>
+            <Pressable style={styles.retryButton} onPress={refreshProfile}>
+              <Text style={styles.retryButtonText}>Retry</Text>
+            </Pressable>
+          </>
+        ) : (
+          <ActivityIndicator color={COLORS.textAccent} />
+        )}
+      </GlassSurface>
+    );
+  }
+
   const startEditing = () => {
     setForm(formFromProfile(profile));
     setError('');
     setActiveField(null);
     setMode('edit');
+  };
+
+  const handleToggleVisibility = async () => {
+    setUpdatingVisibility(true);
+    const { error: visibilityError } = await updateProfileVisibility(!profile?.is_public);
+    setUpdatingVisibility(false);
+    if (!visibilityError) refreshProfile();
   };
 
   const resetDelete = () => {
@@ -156,6 +275,54 @@ export default function AccountPage() {
     refreshProfile();
   };
 
+  // Step 1: pick, then hand off to the interactive cropper (drag/pinch).
+  const handlePickPhoto = async () => {
+    setError('');
+    setPickingPhoto(true);
+    const { uri, error: pickError } = await pickAvatarPhoto();
+    setPickingPhoto(false);
+    if (pickError) {
+      setError(pickError.message);
+      return;
+    }
+    if (!uri) return;
+    setCropperUri(uri);
+  };
+
+  // Step 2: the cropper hands back the cropped square — shows a preview
+  // with Upload/Cancel instead of uploading right away.
+  const handleCropped = (croppedUri) => {
+    setCropperUri(null);
+    setPendingPhotoUri(croppedUri);
+  };
+
+  // Step 3: only compresses + uploads once the user confirms the crop.
+  const handleConfirmUploadPhoto = async () => {
+    setError('');
+    setUploadingPhoto(true);
+    const { asset, error: compressError } = await compressAvatarPhoto(pendingPhotoUri);
+    if (compressError) {
+      setUploadingPhoto(false);
+      setError(compressError.message);
+      return;
+    }
+
+    const { error: uploadError } = await updateAvatarPhoto(asset.base64, asset.mimeType);
+    setUploadingPhoto(false);
+
+    if (uploadError) {
+      setError('Could not update your picture. Please try again.');
+      return;
+    }
+    setPendingPhotoUri(null);
+    setPickerOpen(false);
+    refreshProfile();
+  };
+
+  const handleCancelPendingPhoto = () => {
+    setPendingPhotoUri(null);
+  };
+
   const countrySuggestions = filterByName(Country.getAllCountries(), form.country);
   const stateSuggestions = form.countryCode
     ? filterByName(State.getStatesOfCountry(form.countryCode), form.state)
@@ -195,6 +362,9 @@ export default function AccountPage() {
       country: form.country.trim(),
       state: form.state.trim(),
       city: form.city.trim(),
+      schoolName: form.schoolName.trim(),
+      schoolClass: form.schoolClass.trim(),
+      rollNumber: form.rollNumber.trim(),
     });
     setSaving(false);
 
@@ -206,14 +376,41 @@ export default function AccountPage() {
     setMode('view');
   };
 
+  const isPublic = profile?.is_public ?? true;
+
   return (
     <View style={styles.container}>
+      <Pressable
+        style={styles.visibilityRow}
+        onPress={handleToggleVisibility}
+        disabled={updatingVisibility}
+      >
+        <View style={styles.visibilityText}>
+          <Text style={styles.visibilityLabel}>Profile visibility</Text>
+          <Text style={styles.visibilityHint}>
+            {isPublic ? 'Anyone can view your full profile.' : 'Others only see your name and picture.'}
+          </Text>
+        </View>
+        {updatingVisibility ? (
+          <ActivityIndicator size="small" color={COLORS.textAccent} />
+        ) : (
+          <View style={[styles.visibilityPill, isPublic ? styles.visibilityPillPublic : styles.visibilityPillPrivate]}>
+            <Ionicons name={isPublic ? 'earth' : 'lock-closed'} size={13} color="#ffffff" />
+            <Text style={styles.visibilityPillText}>{isPublic ? 'Public' : 'Private'}</Text>
+          </View>
+        )}
+      </Pressable>
+
       <GlassSurface radius={22} intensity={45} contentStyle={styles.avatarCard}>
         <View style={styles.avatarWrap}>
-          <Avatar pfpNumber={profile?.pfp_number} size={88} />
+          <Avatar pfpNumber={profile?.pfp_number} pfpUrl={profile?.pfp_url} size={88} />
           <Pressable
             style={styles.editBadge}
-            onPress={() => setPickerOpen((v) => !v)}
+            onPress={() => {
+              setPickerOpen((v) => !v);
+              setPendingPhotoUri(null);
+              setCropperUri(null);
+            }}
             hitSlop={8}
           >
             <Ionicons name="pencil" size={13} color="#1c1408" />
@@ -223,10 +420,55 @@ export default function AccountPage() {
           {user?.email}
         </Text>
 
-        {pickerOpen && (
+        {pickerOpen && pendingPhotoUri && (
+          <>
+            <Text style={styles.label}>Use this picture?</Text>
+            <View style={styles.photoPreviewWrap}>
+              <Image source={{ uri: pendingPhotoUri }} style={styles.photoPreview} />
+            </View>
+            <View style={styles.photoConfirmActions}>
+              <Pressable
+                style={styles.photoCancelButton}
+                onPress={handleCancelPendingPhoto}
+                disabled={uploadingPhoto}
+              >
+                <Text style={styles.photoCancelButtonText}>Choose another</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.photoUploadButton, styles.photoActionFlex]}
+                onPress={handleConfirmUploadPhoto}
+                disabled={uploadingPhoto}
+              >
+                {uploadingPhoto ? (
+                  <ActivityIndicator size="small" color="#1c1408" />
+                ) : (
+                  <Text style={styles.photoUploadButtonText}>Upload</Text>
+                )}
+              </Pressable>
+            </View>
+          </>
+        )}
+
+        {pickerOpen && !pendingPhotoUri && (
           <>
             <Text style={styles.label}>Choose a picture</Text>
             <View style={styles.presetGrid}>
+              <Pressable
+                onPress={handlePickPhoto}
+                disabled={pickingPhoto}
+                style={styles.presetSlot}
+              >
+                {pickingPhoto ? (
+                  <View style={styles.presetLoading}>
+                    <ActivityIndicator size="small" color="#1c1408" />
+                  </View>
+                ) : (
+                  <View style={styles.uploadSlot}>
+                    <Ionicons name="image-outline" size={20} color="rgba(0,0,0,0.6)" />
+                  </View>
+                )}
+              </Pressable>
+
               {PFP_NUMBERS.map((pfpNumber) => {
                 const isSelected = pfpNumber === profile?.pfp_number;
                 return (
@@ -259,6 +501,22 @@ export default function AccountPage() {
           <DetailRow label="Country" value={profile?.country} />
           <DetailRow label="State" value={profile?.state} />
           <DetailRow label="City" value={profile?.city} />
+          <DetailRow label="Occupation" value={occupationInfo(profile?.occupation)?.label} />
+          {REQUIRES_SCHOOL.has(profile?.occupation) && (
+            <DetailRow label="School name" value={profile?.school_name} />
+          )}
+          {profile?.occupation === 'student' && (
+            <>
+              <DetailRow label="Class" value={profile?.school_class} />
+              <DetailRow label="Roll number" value={profile?.roll_number} />
+            </>
+          )}
+          {profile?.occupation === 'cap_tutor' && (
+            <DetailRow
+              label="Tutor verification"
+              value={TUTOR_STATUS_LABEL[profile?.tutor_status] || 'Pending verification'}
+            />
+          )}
           <DetailRow label="Streak" value={String(streak ?? 0)} />
           <DetailRow label="Role" value={profile?.role} />
 
@@ -338,6 +596,53 @@ export default function AccountPage() {
             editable={!!form.stateCode}
           />
 
+          <DetailRow label="Occupation" value={occupationInfo(profile?.occupation)?.label} />
+
+          {REQUIRES_SCHOOL.has(profile?.occupation) && (
+            <>
+              <Text style={styles.label}>School name</Text>
+              <TextInput
+                style={styles.input}
+                value={form.schoolName}
+                onChangeText={(text) => setForm((f) => ({ ...f, schoolName: text }))}
+                onFocus={() => setActiveField(null)}
+                placeholder="School name"
+                placeholderTextColor="rgba(0,0,0,0.4)"
+              />
+            </>
+          )}
+
+          {profile?.occupation === 'student' && (
+            <>
+              <Text style={styles.label}>Class</Text>
+              <TextInput
+                style={styles.input}
+                value={form.schoolClass}
+                onChangeText={(text) => setForm((f) => ({ ...f, schoolClass: text }))}
+                onFocus={() => setActiveField(null)}
+                placeholder="Class"
+                placeholderTextColor="rgba(0,0,0,0.4)"
+              />
+
+              <Text style={styles.label}>Roll number</Text>
+              <TextInput
+                style={styles.input}
+                value={form.rollNumber}
+                onChangeText={(text) => setForm((f) => ({ ...f, rollNumber: text }))}
+                onFocus={() => setActiveField(null)}
+                placeholder="Roll number"
+                placeholderTextColor="rgba(0,0,0,0.4)"
+              />
+            </>
+          )}
+
+          {profile?.occupation === 'cap_tutor' && (
+            <DetailRow
+              label="Tutor verification"
+              value={TUTOR_STATUS_LABEL[profile?.tutor_status] || 'Pending verification'}
+            />
+          )}
+
           <DetailRow label="Streak" value={String(streak ?? 0)} />
           <DetailRow label="Role" value={profile?.role} />
 
@@ -362,6 +667,51 @@ export default function AccountPage() {
           </View>
 
           {!!error && <Text style={styles.error}>{error}</Text>}
+
+          <View style={styles.serverZone}>
+            <Text style={styles.serverLabel}>Server URL</Text>
+            {editingServerUrl ? (
+              <>
+                <TextInput
+                  style={styles.input}
+                  value={serverUrlInput}
+                  onChangeText={(text) => {
+                    setServerUrlInput(text);
+                    setServerUrlError('');
+                  }}
+                  placeholder="http://192.168.1.5:3000"
+                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  editable={!savingServerUrl}
+                />
+                {!!serverUrlError && <Text style={styles.error}>{serverUrlError}</Text>}
+                <Text style={styles.serverHint}>Changing this signs you out so you can sign back in on the new server.</Text>
+                <View style={styles.editActions}>
+                  <Pressable style={styles.cancelButton} onPress={() => setEditingServerUrl(false)} disabled={savingServerUrl}>
+                    <Text style={styles.cancelButtonText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable style={[styles.saveButton, styles.saveButtonFlex]} onPress={saveServerUrl} disabled={savingServerUrl}>
+                    <LinearGradient colors={COLORS.indicator} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.saveButtonFill}>
+                      {savingServerUrl ? (
+                        <ActivityIndicator color="#1c1408" />
+                      ) : (
+                        <Text style={styles.saveButtonText}>Save</Text>
+                      )}
+                    </LinearGradient>
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <View style={styles.serverRow}>
+                <Text style={styles.serverValue} numberOfLines={1}>{serverUrl || 'Not set'}</Text>
+                <Pressable onPress={startEditingServerUrl}>
+                  <Text style={styles.serverChangeLink}>Change</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
 
           <View style={styles.dangerZone}>
             {deleteStage === 'none' && (
@@ -425,6 +775,13 @@ export default function AccountPage() {
           </View>
         </GlassSurface>
       )}
+
+      <AvatarCropperModal
+        visible={!!cropperUri}
+        uri={cropperUri}
+        onCancel={() => setCropperUri(null)}
+        onCropped={handleCropped}
+      />
     </View>
   );
 }
@@ -433,10 +790,82 @@ const styles = StyleSheet.create({
   container: {
     gap: 16,
   },
+  visibilityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+  },
+  visibilityText: {
+    flex: 1,
+  },
+  visibilityLabel: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 13,
+    color: '#ffffff',
+  },
+  visibilityHint: {
+    marginTop: 2,
+    fontFamily: FONTS.regular,
+    fontSize: 11,
+    color: 'rgba(255,255,255,0.75)',
+  },
+  visibilityPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  visibilityPillPublic: {
+    backgroundColor: '#16a34a',
+  },
+  visibilityPillPrivate: {
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  visibilityPillText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: '#ffffff',
+  },
   avatarCard: {
     alignItems: 'center',
     paddingVertical: 24,
     gap: 10,
+  },
+  errorCard: {
+    alignItems: 'center',
+    paddingVertical: 32,
+    paddingHorizontal: 20,
+    gap: 8,
+  },
+  errorTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 15,
+    color: COLORS.textPrimary,
+    textAlign: 'center',
+  },
+  errorMessage: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: 'rgba(0,0,0,0.55)',
+    textAlign: 'center',
+  },
+  retryButton: {
+    marginTop: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.textAccent,
+  },
+  retryButtonText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: '#1c1408',
   },
   avatarWrap: {
     position: 'relative',
@@ -485,6 +914,60 @@ const styles = StyleSheet.create({
   },
   presetSlotSelected: {
     borderColor: '#d4af37',
+  },
+  uploadSlot: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.06)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(0,0,0,0.15)',
+    borderStyle: 'dashed',
+  },
+  photoPreviewWrap: {
+    alignItems: 'center',
+  },
+  photoPreview: {
+    width: 96,
+    height: 96,
+    borderRadius: 16,
+    backgroundColor: 'rgba(0,0,0,0.06)',
+  },
+  photoConfirmActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 14,
+    width: '100%',
+  },
+  photoActionFlex: {
+    flex: 1,
+  },
+  photoCancelButton: {
+    flex: 1,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    backgroundColor: 'rgba(0,0,0,0.06)',
+  },
+  photoCancelButtonText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: COLORS.textPrimary,
+  },
+  photoUploadButton: {
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    backgroundColor: '#f3d98b',
+  },
+  photoUploadButtonText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: '#1c1408',
   },
   presetLoading: {
     width: 48,
@@ -593,6 +1076,41 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#b91c1c',
     marginTop: 10,
+  },
+  serverZone: {
+    marginTop: 20,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(0,0,0,0.08)',
+  },
+  serverLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: COLORS.textPrimary,
+    marginBottom: 8,
+  },
+  serverRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  serverValue: {
+    flex: 1,
+    fontFamily: FONTS.regular,
+    fontSize: 13,
+    color: COLORS.mutedInk,
+  },
+  serverChangeLink: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: COLORS.violet,
+  },
+  serverHint: {
+    fontFamily: FONTS.regular,
+    fontSize: 11,
+    color: COLORS.mutedInk,
+    marginBottom: 10,
   },
   dangerZone: {
     marginTop: 20,

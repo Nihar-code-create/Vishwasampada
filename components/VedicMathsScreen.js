@@ -49,7 +49,7 @@ export default function VedicMathsScreen({ visible, onClose }) {
           <Pressable style={styles.backButton} onPress={onClose} hitSlop={10}>
             <Ionicons name="chevron-back" size={22} color={COLORS.textOnDark} />
           </Pressable>
-          <Text style={styles.pageTitle}>Vedic Maths</Text>
+          <Text style={styles.pageTitle}>Quick Math</Text>
           <View style={styles.headerSpacer} />
         </View>
 
@@ -70,7 +70,7 @@ export default function VedicMathsScreen({ visible, onClose }) {
           </GlassSurface>
 
           <GlassSurface radius={20} intensity={40} style={styles.infoCard} contentStyle={styles.infoContent}>
-            <Text style={styles.infoTitle}>Uses of Vedic Maths Practice</Text>
+            <Text style={styles.infoTitle}>Uses of Quick Math Practice</Text>
             {USES_OF_VEDIC_MATHS.map((line) => (
               <View key={line} style={styles.bulletRow}>
                 <View style={styles.bulletDot} />

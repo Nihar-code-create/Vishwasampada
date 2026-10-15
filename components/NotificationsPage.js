@@ -1,14 +1,31 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import GlassSurface from './GlassSurface';
+import Avatar from './Avatar';
 import CreateNotificationDialog from './CreateNotificationDialog';
 import EditNotificationDialog from './EditNotificationDialog';
 import ConfirmDialog from './ConfirmDialog';
 import SignInPrompt from './SignInPrompt';
+import ConsultRequestDetailDialog from './ConsultRequestDetailDialog';
+import UserProfileDialog from './UserProfileDialog';
 import { COLORS, FONTS } from '../constants/theme';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationsContext';
+import { clearConsultRequest, fetchConsultRequests } from '../lib/consultRequests';
+
+function toRequestView(r) {
+  return {
+    id: r.id,
+    requestedBy: r.requested_by,
+    fullName: r.full_name,
+    mobileNumber: r.mobile_number,
+    problem: r.problem,
+    createdAt: r.created_at,
+    pfpNumber: r.pfp_number,
+    pfpUrl: r.pfp_url,
+  };
+}
 
 function timeAgo(iso) {
   const diffMs = Date.now() - new Date(iso).getTime();
@@ -22,16 +39,27 @@ function timeAgo(iso) {
 }
 
 export default function NotificationsPage() {
-  const { user, isAdmin, refreshProfile } = useAuth();
-  const { notifications, markRead, remove, clearAll } = useNotifications();
+  const { user, isAdmin, isTeamMember, refreshProfile } = useAuth();
+  const { notifications, sentNotifications, markRead, remove, clearAll } = useNotifications();
+  const canHandleRequests = isAdmin || isTeamMember;
+  const [tab, setTab] = useState('inbox');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingNotification, setEditingNotification] = useState(null);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [actionError, setActionError] = useState('');
 
+  const [requests, setRequests] = useState([]);
+  const [requestsLoading, setRequestsLoading] = useState(false);
+  const [selectedRequest, setSelectedRequest] = useState(null);
+  const [profileViewId, setProfileViewId] = useState(null);
+
+  const showingSent = isAdmin && tab === 'sent';
+  const showingRequests = canHandleRequests && tab === 'requests';
+  const visibleNotifications = showingSent ? sentNotifications : notifications;
+
   useEffect(() => {
-    // Role changes made directly in Supabase (e.g. promoting a user to
+    // Role changes made directly in the database (e.g. promoting a user to
     // admin) aren't pushed to the client — re-check on every visit here so
     // the admin-only tools reflect the current role, not just whatever was
     // true when the user last logged in.
@@ -44,6 +72,21 @@ export default function NotificationsPage() {
     // Only re-run when the set of notifications actually changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notifications.length]);
+
+  useEffect(() => {
+    if (!showingRequests) return;
+    let cancelled = false;
+    setRequestsLoading(true);
+    fetchConsultRequests().then(({ requests: list, error }) => {
+      if (cancelled) return;
+      setRequests(list.map(toRequestView));
+      setRequestsLoading(false);
+      if (error) setActionError(error.message || 'Could not load requests.');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showingRequests]);
 
   if (!user) {
     return <SignInPrompt message="Sign in to see your notifications." />;
@@ -64,9 +107,59 @@ export default function NotificationsPage() {
     if (error) setActionError(error.message || 'Could not delete that notification.');
   };
 
+  const handleClearRequest = async (id) => {
+    setActionError('');
+    const { error } = await clearConsultRequest(id);
+    if (error) {
+      setActionError(error.message || 'Could not clear that request.');
+      return;
+    }
+    setRequests((prev) => prev.filter((r) => r.id !== id));
+    setSelectedRequest(null);
+  };
+
   return (
     <View style={styles.container}>
-      {isAdmin && (
+      {canHandleRequests && (
+        <View style={styles.tabRow}>
+          <Pressable style={styles.tabButtonWrap} onPress={() => setTab('inbox')}>
+            <GlassSurface
+              radius={10}
+              intensity={40}
+              overlayOpacity={tab === 'inbox' ? 0.6 : 0.28}
+              contentStyle={styles.tabButton}
+            >
+              <Text style={[styles.tabButtonText, tab === 'inbox' && styles.tabButtonTextActive]}>Inbox</Text>
+            </GlassSurface>
+          </Pressable>
+          {isAdmin && (
+            <Pressable style={styles.tabButtonWrap} onPress={() => setTab('sent')}>
+              <GlassSurface
+                radius={10}
+                intensity={40}
+                overlayOpacity={tab === 'sent' ? 0.6 : 0.28}
+                contentStyle={styles.tabButton}
+              >
+                <Text style={[styles.tabButtonText, tab === 'sent' && styles.tabButtonTextActive]}>Sent by You</Text>
+              </GlassSurface>
+            </Pressable>
+          )}
+          {canHandleRequests && (
+            <Pressable style={styles.tabButtonWrap} onPress={() => setTab('requests')}>
+              <GlassSurface
+                radius={10}
+                intensity={40}
+                overlayOpacity={tab === 'requests' ? 0.6 : 0.28}
+                contentStyle={styles.tabButton}
+              >
+                <Text style={[styles.tabButtonText, tab === 'requests' && styles.tabButtonTextActive]}>Requests</Text>
+              </GlassSurface>
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      {isAdmin && !showingRequests && (
         <View style={styles.adminToolbar}>
           <Pressable onPress={() => setDialogOpen(true)} style={styles.toolbarButtonWrap}>
             <GlassSurface radius={10} intensity={40} contentStyle={styles.toolbarButton}>
@@ -75,7 +168,7 @@ export default function NotificationsPage() {
             </GlassSurface>
           </Pressable>
 
-          {notifications.length > 0 && (
+          {(notifications.length > 0 || sentNotifications.length > 0) && (
             <Pressable onPress={() => setClearConfirmOpen(true)} style={styles.toolbarButtonWrap}>
               <GlassSurface radius={10} intensity={40} contentStyle={styles.toolbarButton}>
                 <Ionicons name="trash-outline" size={16} color="#b91c1c" />
@@ -95,13 +188,47 @@ export default function NotificationsPage() {
         </View>
       )}
 
-      {notifications.length === 0 ? (
-        <Text style={styles.empty}>No notifications yet.</Text>
+      {showingRequests ? (
+        <>
+          {requestsLoading && <ActivityIndicator style={styles.loading} />}
+
+          {!requestsLoading && requests.length === 0 && (
+            <Text style={styles.empty}>No psychologist requests right now.</Text>
+          )}
+
+          {!requestsLoading && requests.length > 0 && (
+            <View style={styles.list}>
+              {requests.map((r) => (
+                <Pressable key={r.id} onPress={() => setSelectedRequest(r)}>
+                  <GlassSurface radius={16} intensity={40} contentStyle={styles.requestCard}>
+                    <Pressable onPress={() => setProfileViewId(r.requestedBy)} hitSlop={4}>
+                      <Avatar pfpNumber={r.pfpNumber} pfpUrl={r.pfpUrl} size={40} />
+                    </Pressable>
+                    <View style={styles.requestInfo}>
+                      <Text style={styles.requestName} numberOfLines={1}>
+                        {r.fullName || 'Unnamed user'}
+                      </Text>
+                      <Text style={styles.time}>{timeAgo(r.createdAt)}</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color="rgba(0,0,0,0.35)" />
+                  </GlassSurface>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </>
+      ) : visibleNotifications.length === 0 ? (
+        <Text style={styles.empty}>
+          {showingSent ? "You haven't sent anyone a direct notification yet." : 'No notifications yet.'}
+        </Text>
       ) : (
         <View style={styles.list}>
-          {notifications.map((n) => (
+          {visibleNotifications.map((n) => (
             <GlassSurface key={n.id} radius={16} intensity={40} contentStyle={styles.card}>
               <Text style={styles.message}>{n.message}</Text>
+              {showingSent && (
+                <Text style={styles.toLine}>To: {n.recipient_name || 'Unknown user'}</Text>
+              )}
               <View style={styles.cardFooter}>
                 <Text style={styles.time}>{timeAgo(n.created_at)}</Text>
 
@@ -120,6 +247,21 @@ export default function NotificationsPage() {
           ))}
         </View>
       )}
+
+      <ConsultRequestDetailDialog
+        visible={!!selectedRequest}
+        request={selectedRequest}
+        onClose={() => setSelectedRequest(null)}
+        onClear={handleClearRequest}
+      />
+
+      {/* UserProfileDialog is a plain View, not a Modal (see its own file) —
+          this list row sits directly in the page, not inside another
+          Modal, so this wraps it in one itself (same fix as
+          HomeBannerDisplay's ConfirmDialog). */}
+      <Modal visible={!!profileViewId} transparent animationType="fade" onRequestClose={() => setProfileViewId(null)}>
+        <UserProfileDialog visible={!!profileViewId} userId={profileViewId} onClose={() => setProfileViewId(null)} />
+      </Modal>
 
       <CreateNotificationDialog visible={dialogOpen} onClose={() => setDialogOpen(false)} />
 
@@ -145,6 +287,25 @@ export default function NotificationsPage() {
 const styles = StyleSheet.create({
   container: {
     gap: 14,
+  },
+  tabRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  tabButtonWrap: {
+    flex: 1,
+  },
+  tabButton: {
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+  tabButtonText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 12,
+    color: 'rgba(0,0,0,0.5)',
+  },
+  tabButtonTextActive: {
+    color: COLORS.textPrimary,
   },
   adminToolbar: {
     flexDirection: 'row',
@@ -199,6 +360,12 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: COLORS.textPrimary,
   },
+  toLine: {
+    marginTop: 4,
+    fontFamily: FONTS.semiBold,
+    fontSize: 12,
+    color: 'rgba(0,0,0,0.55)',
+  },
   cardFooter: {
     marginTop: 6,
     flexDirection: 'row',
@@ -221,5 +388,22 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 13,
     color: 'rgba(0,0,0,0.5)',
+  },
+  loading: {
+    marginTop: 20,
+  },
+  requestCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+  },
+  requestInfo: {
+    flex: 1,
+  },
+  requestName: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 14,
+    color: COLORS.textPrimary,
   },
 });

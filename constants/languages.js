@@ -1,0 +1,17 @@
+export const BOOK_LANGUAGES = [
+  'English',
+  'Hindi',
+  'Telugu',
+  'Tamil',
+  'Kannada',
+  'Malayalam',
+  'Marathi',
+  'Gujarati',
+  'Bengali',
+  'Punjabi',
+  'Odia',
+  'Assamese',
+  'Sanskrit',
+  'Urdu',
+  'Other',
+];

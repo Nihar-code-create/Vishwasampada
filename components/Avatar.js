@@ -2,8 +2,11 @@ import { Image, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { getPfpImage } from '../constants/avatars';
 
-export default function Avatar({ pfpNumber, size = 88, iconRatio = 0.42 }) {
-  const source = getPfpImage(pfpNumber);
+export default function Avatar({ pfpNumber, pfpUrl, size = 88, iconRatio = 0.42 }) {
+  // A custom uploaded photo always takes precedence over a numbered preset
+  // — the two are kept mutually exclusive server-side (see patchProfile/
+  // uploadProfilePhoto), but preferring pfpUrl here too is cheap insurance.
+  const source = pfpUrl ? { uri: pfpUrl } : getPfpImage(pfpNumber);
   const circleStyle = {
     width: size,
     height: size,

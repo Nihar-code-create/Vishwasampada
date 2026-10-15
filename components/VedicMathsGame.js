@@ -83,7 +83,7 @@ export default function VedicMathsGame() {
   if (stage === STAGE.SETUP) {
     return (
       <GlassSurface radius={24} intensity={55} contentStyle={styles.content}>
-        <Text style={styles.heading}>Vedic Maths Sprint</Text>
+        <Text style={styles.heading}>Quick Math Sprint</Text>
         <Text style={styles.subheading}>
           Pick a level and an operation, then solve each equation before the clock runs out.
         </Text>

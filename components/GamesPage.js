@@ -7,7 +7,7 @@ import { COLORS, FONTS } from '../constants/theme';
 const GAMES = [
   { key: 'sudoku', title: 'Sudoku', image: require('../assets/games/sudoku.png') },
   { key: 'matchsticks', title: 'Matchsticks', image: require('../assets/games/matchsticks.png') },
-  { key: 'vedicmaths', title: 'Vedic Maths', image: require('../assets/games/vedicmaths.png') },
+  { key: 'vedicmaths', title: 'Quick Math', image: require('../assets/games/vedicmaths.png') },
   { key: 'memorycards', title: 'Memory Cards', image: require('../assets/games/memorycards.png') },
   { key: 'wordscramble', title: 'Word Scramble', image: require('../assets/games/wordscramble.png') },
 ];

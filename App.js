@@ -1,76 +1,69 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { StyleSheet, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import Animated, {
-  Easing,
-  runOnJS,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
-import Svg, { Defs, RadialGradient, Stop, Circle } from 'react-native-svg';
-import {
-  useFonts,
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_600SemiBold,
-  Inter_700Bold,
-  Inter_800ExtraBold,
-} from '@expo-google-fonts/inter';
-import FluidBackground from './components/FluidBackground';
-import FeatureBanner from './components/FeatureBanner';
-import QuoteOfDay from './components/QuoteOfDay';
-import StreakCard from './components/StreakCard';
+import { useFonts } from 'expo-font';
+import { NotoSans_400Regular } from '@expo-google-fonts/noto-sans/400Regular';
+import { NotoSans_500Medium } from '@expo-google-fonts/noto-sans/500Medium';
+import { NotoSans_600SemiBold } from '@expo-google-fonts/noto-sans/600SemiBold';
+import { NotoSans_700Bold } from '@expo-google-fonts/noto-sans/700Bold';
+import { NotoSans_800ExtraBold } from '@expo-google-fonts/noto-sans/800ExtraBold';
+import { NotoSansTelugu_600SemiBold } from '@expo-google-fonts/noto-sans-telugu/600SemiBold';
+import FluidGlassBackground from './components/FluidGlassBackground';
+import PageTransition from './components/PageTransition';
+import PageScreen from './components/PageScreen';
 import StreakCelebration from './components/StreakCelebration';
-import ServiceGrid from './components/ServiceGrid';
-import HamburgerButton from './components/HamburgerButton';
-import NotificationsPage from './components/NotificationsPage';
+import WaterAlarmModal from './components/WaterAlarmModal';
 import SideMenu from './components/SideMenu';
 import BottomBar from './components/BottomBar';
-import BlankPage from './components/BlankPage';
-import GamesPage from './components/GamesPage';
-import MorePage from './components/MorePage';
-import AccountPage from './components/AccountPage';
-import VideosPage from './components/VideosPage';
 import SudokuScreen from './components/SudokuScreen';
 import MatchstickScreen from './components/MatchstickScreen';
 import VedicMathsScreen from './components/VedicMathsScreen';
 import MemoryCardsScreen from './components/MemoryCardsScreen';
 import WordScrambleScreen from './components/WordScrambleScreen';
+import ServerUrlScreen from './components/ServerUrlScreen';
 import { AuthProvider } from './contexts/AuthContext';
 import { StreakProvider } from './contexts/StreakContext';
 import { NotificationsProvider } from './contexts/NotificationsContext';
-import { COLORS, FONTS } from './constants/theme';
-import { PAGE_LABELS } from './constants/menu';
+import { COLORS } from './constants/theme';
+import { ensureFirstOpenRecorded } from './lib/firstOpen';
+import { hasBaseUrl, onBaseUrlChange } from './lib/serverConfig';
 
-const CONTENT_MAX_WIDTH = 640;
-const CONTENT_HORIZONTAL_PADDING = 48;
-const LOGO_GLOW_SIZE = 150;
-const logo = require('./assets/vishwasampada-logo.png');
+const FORWARD_DUR = 900;
+const BACK_DUR = Math.round(FORWARD_DUR * 0.85);
 
 export default function App() {
-  const { width } = useWindowDimensions();
-  const contentWidth = Math.min(width, CONTENT_MAX_WIDTH) - CONTENT_HORIZONTAL_PADDING;
-  const brandAvailableWidth = Math.max(contentWidth - 46, 80);
-  const brandFontSize = Math.max(12, Math.min(20, brandAvailableWidth / 11));
-
   const [fontsLoaded] = useFonts({
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-    Inter_700Bold,
-    Inter_800ExtraBold,
+    NotoSans_400Regular,
+    NotoSans_500Medium,
+    NotoSans_600SemiBold,
+    NotoSans_700Bold,
+    NotoSans_800ExtraBold,
+    NotoSansTelugu_600SemiBold,
   });
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [activePage, setActivePage] = useState('home');
+  const [pageStack, setPageStack] = useState(['home']);
+  const activePage = pageStack[pageStack.length - 1];
   const [sudokuOpen, setSudokuOpen] = useState(false);
   const [matchsticksOpen, setMatchsticksOpen] = useState(false);
   const [vedicMathsOpen, setVedicMathsOpen] = useState(false);
   const [memoryCardsOpen, setMemoryCardsOpen] = useState(false);
   const [wordScrambleOpen, setWordScrambleOpen] = useState(false);
+
+  // Gates the whole app behind the one-time (per install, or after
+  // clearing it from Account) server-URL setup screen — null while that
+  // check is in flight so we don't flash the setup screen for a split
+  // second on every launch once a URL is already saved.
+  const [serverReady, setServerReady] = useState(null);
+  useEffect(() => {
+    hasBaseUrl().then(setServerReady);
+    // Account > Server URL clears the saved URL when the user switches
+    // backends — this reacts by sending them back to the setup screen
+    // instead of the app silently failing every request.
+    return onBaseUrlChange((url) => setServerReady(!!url));
+  }, []);
 
   const openGame = (key) => {
     if (key === 'sudoku') setSudokuOpen(true);
@@ -80,25 +73,64 @@ export default function App() {
     if (key === 'wordscramble') setWordScrambleOpen(true);
   };
 
-  const whiteFade = useSharedValue(0);
-  const whiteFadeStyle = useAnimatedStyle(() => ({ opacity: whiteFade.value }));
+  // Drives PageTransition's "push" animation: which screen is on its way
+  // out (null once the transition has finished) and which direction it's
+  // leaving in. Depth in pageStack decides the direction — growing the
+  // stack pushes forward, shrinking it (including jumping back to home)
+  // plays in reverse.
+  const [transitionPrev, setTransitionPrev] = useState(null);
+  const [transitionDir, setTransitionDir] = useState('fwd');
+  const transitionTimeout = useRef(null);
 
-  const navigateTo = (key) => {
-    if (!key || key === activePage) return;
-    whiteFade.value = withTiming(1, { duration: 200, easing: Easing.inOut(Easing.quad) }, (finished) => {
-      if (finished) runOnJS(setActivePage)(key);
-    });
+  const runTransition = (nextStack, direction) => {
+    clearTimeout(transitionTimeout.current);
+    setTransitionDir(direction);
+    setTransitionPrev(activePage);
+    setPageStack(nextStack);
+    const duration = direction === 'fwd' ? FORWARD_DUR : BACK_DUR;
+    // Matches the design doc: the outgoing layer is removed once the
+    // animation ends, rather than relying on Reanimated's (finished)
+    // callback — the same reasoning the old whiteFade cover used, so a
+    // second navigation firing mid-animation can't leave this stuck.
+    transitionTimeout.current = setTimeout(() => setTransitionPrev(null), duration + 40);
   };
 
-  // Only start fading the white cover away once React has actually
-  // committed and painted the new page underneath it — a fixed-duration
-  // hold was too short on slower devices, revealing the swap mid-render.
-  useEffect(() => {
-    whiteFade.value = withTiming(0, { duration: 260, easing: Easing.inOut(Easing.quad) });
-  }, [activePage]);
+  // Deliberately doesn't wait for `transitionPrev` to clear before
+  // starting another transition — tapping a second destination while the
+  // first is still animating retargets immediately (the in-flight screen
+  // becomes the new outgoing layer) rather than being dropped, which
+  // otherwise left the app stuck on the first tap's page when someone
+  // navigated twice in quick succession.
+  const navigateTo = (key) => {
+    if (!key || key === activePage) return;
+    const nextStack = key === 'home' ? ['home'] : [...pageStack, key];
+    runTransition(nextStack, nextStack.length > pageStack.length ? 'fwd' : 'back');
+  };
 
-  if (!fontsLoaded) {
+  const goBack = () => {
+    if (pageStack.length <= 1) return;
+    runTransition(pageStack.slice(0, -1), 'back');
+  };
+
+  useEffect(() => () => clearTimeout(transitionTimeout.current), []);
+
+  // Records the app's first-ever open on this device once, so Screen Time
+  // knows when to stop showing "from tomorrow" and start showing real numbers.
+  useEffect(() => {
+    ensureFirstOpenRecorded();
+  }, []);
+
+  if (!fontsLoaded || serverReady === null) {
     return <View style={styles.root} />;
+  }
+
+  if (!serverReady) {
+    return (
+      <GestureHandlerRootView style={styles.gestureRoot}>
+        <ServerUrlScreen onSaved={() => setServerReady(true)} />
+        <StatusBar style="light" translucent backgroundColor="transparent" />
+      </GestureHandlerRootView>
+    );
   }
 
   return (
@@ -108,77 +140,26 @@ export default function App() {
           <NotificationsProvider>
             <SafeAreaProvider>
               <View style={styles.root}>
-                <FluidBackground />
+                <FluidGlassBackground />
 
-                <SafeAreaView style={styles.safe}>
-                  <ScrollView
-                    contentContainerStyle={styles.scrollContent}
-                    showsVerticalScrollIndicator={false}
-                  >
-                    <View style={styles.content}>
-                      <View style={styles.brandRow}>
-                        <Image
-                          source={logo}
-                          style={[styles.logo, { width: brandFontSize * 1.4, height: brandFontSize * 1.4 }]}
-                        />
-                        <Text
-                          style={[styles.brand, { fontSize: brandFontSize }]}
-                          numberOfLines={1}
-                          adjustsFontSizeToFit
-                          minimumFontScale={0.5}
-                        >
-                          VISHWASAMPADA
-                        </Text>
-                      </View>
+                <View style={styles.safe}>
+                  <PageTransition
+                    activePage={activePage}
+                    prevPage={transitionPrev}
+                    direction={transitionDir}
+                    renderPage={(pageKey) => (
+                      <PageScreen
+                        pageKey={pageKey}
+                        onNavigate={navigateTo}
+                        onMenu={() => setMenuOpen(true)}
+                        onBack={goBack}
+                        onOpenGame={openGame}
+                      />
+                    )}
+                  />
 
-                      <View style={styles.pageArea}>
-                        {activePage === 'home' ? (
-                          <>
-                            <StreakCard />
-
-                            <FeatureBanner />
-
-                            <QuoteOfDay />
-
-                            <Text style={styles.sectionTitle}>Our Services</Text>
-
-                            <ServiceGrid />
-                          </>
-                        ) : activePage === 'games' ? (
-                          <BlankPage title="Games">
-                            <GamesPage onOpenGame={openGame} />
-                          </BlankPage>
-                        ) : activePage === 'notifications' ? (
-                          <BlankPage title="Notifications">
-                            <NotificationsPage />
-                          </BlankPage>
-                        ) : activePage === 'account' ? (
-                          <BlankPage title="Account">
-                            <AccountPage />
-                          </BlankPage>
-                        ) : activePage === 'videos' ? (
-                          <BlankPage title="Exclusive Videos">
-                            <VideosPage />
-                          </BlankPage>
-                        ) : activePage === 'more' ? (
-                          <BlankPage title="More">
-                            <MorePage />
-                          </BlankPage>
-                        ) : (
-                          <BlankPage title={PAGE_LABELS[activePage]} />
-                        )}
-                      </View>
-                    </View>
-                  </ScrollView>
-
-                  {/* Floats over the scrollable content instead of reserving
-                      its own full-width row, so content can scroll all the
-                      way up underneath it rather than stopping at a hard
-                      edge below a static header bar. */}
-                  <View style={styles.headerOverlay} pointerEvents="box-none">
-                    <HamburgerButton onPress={() => setMenuOpen(true)} />
-                  </View>
-                </SafeAreaView>
+                  <BottomBar activePage={activePage} onNavigate={navigateTo} />
+                </View>
 
                 <SudokuScreen visible={sudokuOpen} onClose={() => setSudokuOpen(false)} />
 
@@ -190,8 +171,6 @@ export default function App() {
 
                 <WordScrambleScreen visible={wordScrambleOpen} onClose={() => setWordScrambleOpen(false)} />
 
-                <BottomBar activePage={activePage} onNavigate={navigateTo} />
-
                 {/* Rendered after BottomBar so the side menu panel layers on
                     top of it when open. */}
                 <SideMenu
@@ -202,30 +181,7 @@ export default function App() {
 
                 <StreakCelebration />
 
-                {/* Rendered last so it overlaps everything, including the side
-                    menu panel, while a page transition is in flight. */}
-                <Animated.View style={[styles.whiteFade, whiteFadeStyle]} pointerEvents="none">
-                  <View style={styles.whiteFadeLogoWrap}>
-                    <Svg width={LOGO_GLOW_SIZE} height={LOGO_GLOW_SIZE} style={styles.whiteFadeGlow}>
-                      <Defs>
-                        <RadialGradient id="transitionGlow" cx="50%" cy="50%" r="50%">
-                          <Stop offset="0%" stopColor="#f3d98b" stopOpacity={0.55} />
-                          <Stop offset="45%" stopColor="#d4af37" stopOpacity={0.25} />
-                          <Stop offset="100%" stopColor="#d4af37" stopOpacity={0} />
-                        </RadialGradient>
-                      </Defs>
-                      <Circle
-                        cx={LOGO_GLOW_SIZE / 2}
-                        cy={LOGO_GLOW_SIZE / 2}
-                        r={LOGO_GLOW_SIZE / 2}
-                        fill="url(#transitionGlow)"
-                      />
-                    </Svg>
-                    <Image source={logo} style={styles.whiteFadeLogo} resizeMode="contain" />
-                  </View>
-                  <Text style={styles.whiteFadeBrand}>VISHWASAMPADA</Text>
-                  <Text style={styles.whiteFadeQuote}>&ldquo;our desire is your smile&rdquo;</Text>
-                </Animated.View>
+                <WaterAlarmModal />
 
                 <StatusBar style="light" translucent backgroundColor="transparent" />
               </View>
@@ -243,86 +199,10 @@ const styles = StyleSheet.create({
   },
   root: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: COLORS.deepMaroon,
     overflow: 'hidden',
   },
   safe: {
     flex: 1,
-  },
-  headerOverlay: {
-    position: 'absolute',
-    top: 8,
-    right: 24,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingTop: 64,
-    paddingBottom: 140,
-  },
-  content: {
-    width: '100%',
-    maxWidth: 640,
-    alignSelf: 'center',
-    gap: 22,
-  },
-  pageArea: {
-    gap: 22,
-  },
-  whiteFade: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  whiteFadeLogoWrap: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  whiteFadeGlow: {
-    position: 'absolute',
-    top: -(LOGO_GLOW_SIZE - 64) / 2,
-    left: -(LOGO_GLOW_SIZE - 64) / 2,
-  },
-  whiteFadeLogo: {
-    width: 64,
-    height: 64,
-    borderRadius: 999,
-  },
-  whiteFadeBrand: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 20,
-    letterSpacing: 2,
-    color: COLORS.textAccent,
-  },
-  whiteFadeQuote: {
-    fontFamily: FONTS.medium,
-    fontSize: 13,
-    fontStyle: 'italic',
-    color: 'rgba(245,236,214,0.7)',
-    textAlign: 'center',
-  },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
-  logo: {
-    borderRadius: 999,
-  },
-  brand: {
-    color: COLORS.textOnDark,
-    fontFamily: FONTS.extraBold,
-    letterSpacing: 2,
-    flexShrink: 1,
-  },
-  sectionTitle: {
-    color: COLORS.textAccent,
-    fontFamily: FONTS.semiBold,
-    fontSize: 14,
-    letterSpacing: 1.5,
-    textTransform: 'uppercase',
   },
 });

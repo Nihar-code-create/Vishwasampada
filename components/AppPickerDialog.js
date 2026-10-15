@@ -1,31 +1,22 @@
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import GlassSurface from './GlassSurface';
 import { COLORS, FONTS } from '../constants/theme';
 import { getInstalledApps } from '../lib/installedApps';
 
-export default function AppPickerDialog({ visible, excludePackages, onPick, onClose }) {
+// Plain content, no Modal of its own — the caller (StrictModeDialog) renders
+// this in place of its main content, inside the single Modal it already
+// owns. Android does not reliably deliver touches to a second Modal stacked
+// on top of a first one, which is what a separate Modal here would be.
+export default function AppPickerDialog({ excludePackages, onPick, onBack }) {
   const [search, setSearch] = useState('');
   const [apps, setApps] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [brokenIcons, setBrokenIcons] = useState({});
 
   useEffect(() => {
-    if (!visible) return undefined;
     let cancelled = false;
-    setLoading(true);
-    setError('');
     getInstalledApps().then(({ data, error: loadError }) => {
       if (cancelled) return;
       setLoading(false);
@@ -39,9 +30,7 @@ export default function AppPickerDialog({ visible, excludePackages, onPick, onCl
     return () => {
       cancelled = true;
     };
-  }, [visible]);
-
-  if (!visible) return null;
+  }, []);
 
   const query = search.trim().toLowerCase();
   const filtered = apps.filter((app) => {
@@ -51,91 +40,75 @@ export default function AppPickerDialog({ visible, excludePackages, onPick, onCl
   });
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.modalRoot}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-
-        <View style={styles.centerWrap} pointerEvents="box-none">
-          <GlassSurface
-            radius={24}
-            intensity={100}
-            overlayOpacity={1}
-            style={styles.card}
-            contentStyle={styles.cardContent}
-          >
-            <View style={styles.header}>
-              <Text style={styles.title}>Add Apps</Text>
-              <Pressable onPress={onClose} hitSlop={10}>
-                <Ionicons name="close" size={20} color={COLORS.textPrimary} />
-              </Pressable>
-            </View>
-
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search apps..."
-              placeholderTextColor="rgba(0,0,0,0.4)"
-              value={search}
-              onChangeText={setSearch}
-              autoCapitalize="none"
-            />
-
-            {loading && <ActivityIndicator style={styles.loading} color={COLORS.textAccent} />}
-
-            {!!error && !loading && <Text style={styles.error}>{error}</Text>}
-
-            {!loading && !error && (
-              <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
-                {filtered.map((app) => (
-                  <Pressable key={app.packageName} style={styles.row} onPress={() => onPick(app)}>
-                    {app.icon ? (
-                      <Image source={{ uri: app.icon }} style={styles.icon} />
-                    ) : (
-                      <View style={styles.iconFallback}>
-                        <Ionicons name="apps-outline" size={18} color={COLORS.textPrimary} />
-                      </View>
-                    )}
-                    <Text style={styles.rowText} numberOfLines={1}>
-                      {app.label}
-                    </Text>
-                    <Ionicons name="add-circle-outline" size={20} color={COLORS.textAccent} />
-                  </Pressable>
-                ))}
-
-                {filtered.length === 0 && <Text style={styles.empty}>No apps found</Text>}
-              </ScrollView>
-            )}
-          </GlassSurface>
-        </View>
+    <View>
+      <View style={styles.header}>
+        <Pressable onPress={onBack} hitSlop={10} style={styles.backButton}>
+          <Ionicons name="chevron-back" size={20} color={COLORS.textPrimary} />
+          <Text style={styles.backText}>Back</Text>
+        </Pressable>
+        <Text style={styles.title}>Add Apps</Text>
+        <View style={styles.backButton} />
       </View>
-    </Modal>
+
+      <TextInput
+        style={styles.searchInput}
+        placeholder="Search apps..."
+        placeholderTextColor="rgba(0,0,0,0.4)"
+        value={search}
+        onChangeText={setSearch}
+        autoCapitalize="none"
+      />
+
+      {loading && <ActivityIndicator style={styles.loading} color={COLORS.textAccent} />}
+
+      {!!error && !loading && <Text style={styles.error}>{error}</Text>}
+
+      {!loading && !error && (
+        <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
+          {filtered.map((app) => (
+            <Pressable key={app.packageName} style={styles.row} onPress={() => onPick(app)}>
+              {app.icon && !brokenIcons[app.packageName] ? (
+                <Image
+                  source={{ uri: app.icon }}
+                  style={styles.icon}
+                  resizeMode="contain"
+                  onError={() => setBrokenIcons((prev) => ({ ...prev, [app.packageName]: true }))}
+                />
+              ) : (
+                <View style={styles.iconFallback}>
+                  <Ionicons name="apps-outline" size={18} color={COLORS.textPrimary} />
+                </View>
+              )}
+              <Text style={styles.rowText} numberOfLines={1}>
+                {app.label}
+              </Text>
+              <Ionicons name="add-circle-outline" size={20} color={COLORS.textAccent} />
+            </Pressable>
+          ))}
+
+          {filtered.length === 0 && <Text style={styles.empty}>No apps found</Text>}
+        </ScrollView>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  modalRoot: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-  },
-  centerWrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-  },
-  card: {
-    width: '100%',
-    maxWidth: 380,
-    maxHeight: '80%',
-    backgroundColor: '#ffffff',
-  },
-  cardContent: {
-    padding: 20,
-  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 14,
+  },
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minWidth: 60,
+  },
+  backText: {
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+    color: COLORS.textPrimary,
   },
   title: {
     fontFamily: FONTS.bold,

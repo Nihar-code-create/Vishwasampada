@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -9,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -16,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Country, State, City } from 'country-state-city';
 import GlassSurface from './GlassSurface';
 import { COLORS, FONTS } from '../constants/theme';
+import { OCCUPATIONS, REQUIRES_SCHOOL, occupationInfo } from '../constants/occupations';
 import { useAuth } from '../contexts/AuthContext';
 
 const EMPTY_FORM = {
@@ -29,6 +32,11 @@ const EMPTY_FORM = {
   state: '',
   stateCode: '',
   city: '',
+  occupation: '',
+  schoolName: '',
+  schoolClass: '',
+  rollNumber: '',
+  tutorIdPhoto: null,
 };
 
 const MAX_SUGGESTIONS = 5;
@@ -68,6 +76,50 @@ function LocationField({ label, value, onChangeText, onFocus, active, suggestion
   );
 }
 
+function OccupationField({ value, open, onToggle, onSelect }) {
+  const selected = occupationInfo(value);
+  return (
+    <View style={styles.occupationField}>
+      <Pressable style={[styles.input, styles.occupationInput]} onPress={onToggle}>
+        <Text style={selected ? styles.occupationValueText : styles.occupationPlaceholder}>
+          {selected ? selected.label : 'Occupation'}
+        </Text>
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
+      </Pressable>
+      {open && (
+        <View style={styles.suggestions}>
+          {OCCUPATIONS.map((item) => (
+            <Pressable key={item.key} style={styles.suggestionRow} onPress={() => onSelect(item.key)}>
+              <Text style={styles.suggestionText}>{item.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function TutorIdPhotoField({ photo, onPick, error }) {
+  return (
+    <View style={styles.tutorPhotoField}>
+      <Text style={styles.tutorPhotoLabel}>Photo of your CAP tutor ID card</Text>
+      <Pressable style={styles.tutorPhotoBox} onPress={onPick}>
+        {photo ? (
+          <Image source={{ uri: photo.uri }} style={styles.tutorPhotoPreview} resizeMode="cover" />
+        ) : (
+          <View style={styles.tutorPhotoPlaceholder}>
+            <Ionicons name="camera-outline" size={22} color="rgba(0,0,0,0.4)" />
+            <Text style={styles.tutorPhotoPlaceholderText}>Tap to upload</Text>
+          </View>
+        )}
+      </Pressable>
+      <Text style={styles.tutorPhotoHint}>
+        Your CAP tutor features unlock after a mod verifies your ID (usually within 2 days).
+      </Text>
+    </View>
+  );
+}
+
 function PasswordField({ placeholder, value, onChangeText, onFocus }) {
   const [visible, setVisible] = useState(false);
   return (
@@ -93,14 +145,69 @@ function PasswordField({ placeholder, value, onChangeText, onFocus }) {
 }
 
 export default function AuthModal({ visible, onClose }) {
-  const { signIn, signUp } = useAuth();
+  const { signIn, signUp, refreshProfile } = useAuth();
+  const { height: windowHeight } = useWindowDimensions();
   const [mode, setMode] = useState('login');
   const [form, setForm] = useState(EMPTY_FORM);
   const [loading, setLoading] = useState(false);
+  const [fetchingAccount, setFetchingAccount] = useState(false);
   const [error, setError] = useState('');
   const [activeField, setActiveField] = useState(null);
+  const [occupationOpen, setOccupationOpen] = useState(false);
+
+  // Without this, AuthModal stays mounted (just invisible) even when
+  // visible=false. It's rendered in two places at once — SideMenu (always
+  // present) and SignInPrompt (shown on the Account page while signed out)
+  // — so without unmounting, Android ends up with two native Modal windows
+  // alive simultaneously, which breaks the visible one's layout (the same
+  // root cause behind the Strict Mode dialogs' unresponsive touches).
+  if (!visible) return null;
 
   const update = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
+
+  const selectOccupation = (key) => {
+    setForm((f) => ({
+      ...f,
+      occupation: key,
+      // Clear fields that don't apply to the newly chosen occupation.
+      schoolName: REQUIRES_SCHOOL.has(key) ? f.schoolName : '',
+      schoolClass: key === 'student' ? f.schoolClass : '',
+      rollNumber: key === 'student' ? f.rollNumber : '',
+      tutorIdPhoto: key === 'cap_tutor' ? f.tutorIdPhoto : null,
+    }));
+    setOccupationOpen(false);
+  };
+
+  const pickTutorIdPhoto = async () => {
+    // Imported lazily: this native module only exists once the app has been
+    // rebuilt with it included, and a top-level import would crash the whole
+    // app on older builds before that rebuild happens.
+    let ImagePicker;
+    try {
+      ImagePicker = await import('expo-image-picker');
+    } catch {
+      setError('Photo upload needs an app update. Please try again after the app is updated.');
+      return;
+    }
+
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setError('Photo library permission is required to upload your ID card.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.5,
+      base64: true,
+    });
+    if (result.canceled || !result.assets?.[0]) return;
+    const asset = result.assets[0];
+    setError('');
+    setForm((f) => ({
+      ...f,
+      tutorIdPhoto: { uri: asset.uri, base64: asset.base64, mimeType: asset.mimeType || 'image/jpeg' },
+    }));
+  };
 
   const countrySuggestions = filterByName(Country.getAllCountries(), form.country);
   const stateSuggestions = form.countryCode
@@ -146,6 +253,25 @@ export default function AuthModal({ visible, onClose }) {
       return;
     }
 
+    if (mode === 'signup') {
+      if (!form.occupation) {
+        setError('Please select your occupation.');
+        return;
+      }
+      if (REQUIRES_SCHOOL.has(form.occupation) && !form.schoolName.trim()) {
+        setError('School name is required.');
+        return;
+      }
+      if (form.occupation === 'student' && (!form.schoolClass.trim() || !form.rollNumber.trim())) {
+        setError('Class and roll number are required.');
+        return;
+      }
+      if (form.occupation === 'cap_tutor' && !form.tutorIdPhoto) {
+        setError('Please upload a photo of your CAP tutor ID card.');
+        return;
+      }
+    }
+
     setLoading(true);
     const { error: authError } =
       mode === 'login'
@@ -158,13 +284,25 @@ export default function AuthModal({ visible, onClose }) {
       return;
     }
 
+    // Pull the account's profile row before letting the app through, so the
+    // rest of the UI (role, streak, strict mode, etc.) never renders against
+    // a stale or empty profile left over from the previous session.
+    setFetchingAccount(true);
+    await refreshProfile();
+    setFetchingAccount(false);
+
     setForm(EMPTY_FORM);
     onClose();
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={styles.backdrop} onPress={onClose} />
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={fetchingAccount ? undefined : onClose}
+    >
+      <Pressable style={styles.backdrop} onPress={fetchingAccount ? undefined : onClose} />
 
       <KeyboardAvoidingView
         style={styles.centerWrap}
@@ -178,6 +316,13 @@ export default function AuthModal({ visible, onClose }) {
           style={styles.card}
           contentStyle={styles.cardContent}
         >
+          {fetchingAccount ? (
+            <View style={styles.fetchingWrap}>
+              <ActivityIndicator size="large" color={COLORS.textPrimary} />
+              <Text style={styles.fetchingText}>Fetching account details…</Text>
+            </View>
+          ) : (
+            <>
           <View style={styles.header}>
             <Text style={styles.title}>{mode === 'login' ? 'Log In' : 'Create Account'}</Text>
             <Pressable onPress={onClose} hitSlop={10}>
@@ -195,7 +340,7 @@ export default function AuthModal({ visible, onClose }) {
           </View>
 
           <ScrollView
-            style={styles.fieldsScroll}
+            style={[styles.fieldsScroll, { maxHeight: Math.round(windowHeight * 0.55) }]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
@@ -287,6 +432,61 @@ export default function AuthModal({ visible, onClose }) {
                   onSelect={selectCity}
                   editable={!!form.stateCode}
                 />
+
+                <OccupationField
+                  value={form.occupation}
+                  open={occupationOpen}
+                  onToggle={() => {
+                    setActiveField(null);
+                    setOccupationOpen((v) => !v);
+                  }}
+                  onSelect={selectOccupation}
+                />
+
+                {REQUIRES_SCHOOL.has(form.occupation) && (
+                  <TextInput
+                    style={styles.input}
+                    placeholder="School name"
+                    placeholderTextColor="rgba(0,0,0,0.4)"
+                    value={form.schoolName}
+                    onChangeText={update('schoolName')}
+                    onFocus={() => {
+                      setActiveField(null);
+                      setOccupationOpen(false);
+                    }}
+                  />
+                )}
+
+                {form.occupation === 'student' && (
+                  <>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Class"
+                      placeholderTextColor="rgba(0,0,0,0.4)"
+                      value={form.schoolClass}
+                      onChangeText={update('schoolClass')}
+                      onFocus={() => {
+                        setActiveField(null);
+                        setOccupationOpen(false);
+                      }}
+                    />
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Roll number"
+                      placeholderTextColor="rgba(0,0,0,0.4)"
+                      value={form.rollNumber}
+                      onChangeText={update('rollNumber')}
+                      onFocus={() => {
+                        setActiveField(null);
+                        setOccupationOpen(false);
+                      }}
+                    />
+                  </>
+                )}
+
+                {form.occupation === 'cap_tutor' && (
+                  <TutorIdPhotoField photo={form.tutorIdPhoto} onPick={pickTutorIdPhoto} />
+                )}
               </>
             )}
           </ScrollView>
@@ -309,6 +509,8 @@ export default function AuthModal({ visible, onClose }) {
               </LinearGradient>
             </Pressable>
           </View>
+            </>
+          )}
         </GlassSurface>
       </KeyboardAvoidingView>
     </Modal>
@@ -334,6 +536,17 @@ const styles = StyleSheet.create({
   },
   cardContent: {
     padding: 20,
+  },
+  fetchingWrap: {
+    paddingVertical: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+  },
+  fetchingText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 14,
+    color: COLORS.textPrimary,
   },
   header: {
     flexDirection: 'row',
@@ -423,6 +636,61 @@ const styles = StyleSheet.create({
     width: 40,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  occupationField: {
+    marginBottom: 10,
+  },
+  occupationInput: {
+    marginBottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  occupationValueText: {
+    fontFamily: FONTS.regular,
+    fontSize: 14,
+    color: COLORS.textPrimary,
+  },
+  occupationPlaceholder: {
+    fontFamily: FONTS.regular,
+    fontSize: 14,
+    color: 'rgba(0,0,0,0.4)',
+  },
+  tutorPhotoField: {
+    marginBottom: 10,
+  },
+  tutorPhotoLabel: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    color: 'rgba(0,0,0,0.55)',
+    marginBottom: 6,
+  },
+  tutorPhotoBox: {
+    height: 140,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0,0,0,0.06)',
+    overflow: 'hidden',
+  },
+  tutorPhotoPreview: {
+    width: '100%',
+    height: '100%',
+  },
+  tutorPhotoPlaceholder: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  tutorPhotoPlaceholderText: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    color: 'rgba(0,0,0,0.4)',
+  },
+  tutorPhotoHint: {
+    marginTop: 6,
+    fontFamily: FONTS.regular,
+    fontSize: 11,
+    color: 'rgba(0,0,0,0.45)',
   },
   footer: {
     paddingTop: 12,

@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { apiSignIn, apiSignOut, apiSignUp, getProfile, loadSession, onSessionChange } from '../lib/api';
+import { syncStrictModeToNative } from '../lib/strictMode';
+import { syncBlockedApps } from '../lib/strictModeNative';
 
 const AuthContext = createContext(null);
 
@@ -7,71 +9,97 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState(null);
+  const [profileError, setProfileError] = useState(null);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
+    loadSession().then((s) => {
+      setSession(s);
       setLoading(false);
     });
-
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      setSession(newSession);
-    });
-
-    return () => subscription.subscription.unsubscribe();
+    return onSessionChange(setSession);
   }, []);
 
   const userId = session?.user?.id;
 
-  // Re-reads the caller's own profile row from Supabase. Exposed as
+  // Re-reads the caller's own profile row from the API. Exposed as
   // refreshProfile so screens that care about the current role — like
   // Notifications, for the admin-only button — can pull a fresh value
   // instead of relying on whatever was fetched at login.
   const refreshProfile = useCallback(async () => {
     if (!userId) {
       setProfile(null);
+      // Clears any restrictions left over from a previous account so a
+      // signed-out device doesn't stay blocking apps for nobody.
+      syncBlockedApps(false, []);
       return;
     }
-    const { data } = await supabase
-      .from('profiles')
-      .select('id, full_name, role, pfp_number, mobile_number, country, state, city, strict_mode_enabled')
-      .eq('id', userId)
-      .single();
-    setProfile(data ?? null);
+    try {
+      const data = await getProfile();
+      setProfile(data);
+      setProfileError(null);
+      syncStrictModeToNative(!!data?.strict_mode_enabled);
+    } catch (error) {
+      // Previously swallowed silently, leaving profile as null with no
+      // indication anything went wrong — every screen reading `profile`
+      // (Account, the admin-only Notifications button) just rendered blank
+      // with no error and no way to retry. Surfacing it lets those screens
+      // show an actual message instead.
+      setProfile(null);
+      setProfileError(error);
+    }
   }, [userId]);
 
   useEffect(() => {
     refreshProfile();
   }, [refreshProfile]);
 
-  const signUp = async ({ email, password, fullName, mobileNumber, country, state, city }) => {
-    const { data, error } = await supabase.auth.signUp({ email, password });
-    if (error) return { error };
-
-    const userId = data.user?.id;
-    if (userId) {
-      const { error: profileError } = await supabase.from('profiles').insert({
-        id: userId,
-        full_name: fullName,
-        mobile_number: mobileNumber,
+  const signUp = async ({
+    email,
+    password,
+    fullName,
+    mobileNumber,
+    country,
+    state,
+    city,
+    occupation,
+    schoolName,
+    schoolClass,
+    rollNumber,
+    tutorIdPhoto,
+  }) => {
+    try {
+      const newSession = await apiSignUp({
+        email,
+        password,
+        fullName,
+        mobileNumber,
         country,
         state,
         city,
-        role: 'user',
+        occupation,
+        schoolName,
+        schoolClass,
+        rollNumber,
+        tutorIdPhotoBase64: tutorIdPhoto?.base64,
+        tutorIdPhotoMimeType: tutorIdPhoto?.mimeType,
       });
-      if (profileError) return { error: profileError };
+      return { data: newSession };
+    } catch (error) {
+      return { error };
     }
-
-    return { data };
   };
 
   const signIn = async ({ email, password }) => {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    return { data, error };
+    try {
+      const newSession = await apiSignIn({ email, password });
+      return { data: newSession };
+    } catch (error) {
+      return { error };
+    }
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    await apiSignOut();
   };
 
   return (
@@ -80,7 +108,9 @@ export function AuthProvider({ children }) {
         session,
         user: session?.user ?? null,
         profile,
-        isAdmin: profile?.role?.trim().toLowerCase() === 'admin',
+        profileError,
+        isAdmin: profile?.role?.trim().toLowerCase() === 'mod',
+        isTeamMember: profile?.role?.trim().toLowerCase() === 'team_member',
         loading,
         signUp,
         signIn,

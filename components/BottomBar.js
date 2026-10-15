@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient as SvgGradient, Stop, Path } from 'react-native-svg';
@@ -23,19 +24,14 @@ const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 const HOME_INDEX = BOTTOM_ITEMS.findIndex((item) => item.key === 'home');
 const BAR_HEIGHT = 66;
-const RADIUS = 22;
+const RADIUS = 26;
 const BALL_SIZE = 50;
 const JUMP_HEIGHT = 22;
 const NOTCH_DEPTH = 18;
-// Mirrors the SideMenu rail ball: same arc/squash timings so the two jumping
-// indicators in the app read as the same animation language.
 const BALL_MOVE_MS = 400;
 
-// Rounded-rect bar outline whose top edge dips into a smooth notch centered
-// on notchCx — the bar "bends in" (a cradle) to follow wherever the ball sits.
-// The notch's own half-width shrinks near the rounded corners rather than
-// sliding notchCx away from the ball's true position, so the dip always sits
-// exactly under the ball even for the outermost icons on a narrow bar.
+// The bar's own bend-to-a-cradle notch — it dips into a smooth notch
+// centered on notchCx wherever the ball currently sits.
 function buildBarPath(width, height, radius, notchCx, notchHalfWidth, notchDepth) {
   'worklet';
   const r = Math.min(radius, height / 2);
@@ -68,7 +64,7 @@ function BarIcon({ item, index, displayedActive, onPress, showDot }) {
         <Ionicons
           name={item.icon}
           size={22}
-          color={isActive ? COLORS.textPrimary : 'rgba(255,255,255,0.72)'}
+          color={isActive ? COLORS.ink : 'rgba(255,255,255,0.85)'}
         />
         {showDot && <View style={styles.dot} />}
       </View>
@@ -76,11 +72,14 @@ function BarIcon({ item, index, displayedActive, onPress, showDot }) {
   );
 }
 
+// The dark-glass nav bar, icon-only, with the jumping-ball indicator: the
+// bar bends into a cradle notch and a mango-to-saffron ball arcs across to
+// it on every tab change.
 export default function BottomBar({ activePage, onNavigate }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { unreadCount } = useNotifications();
-  const [barWidth, setBarWidth] = useState(width - 32);
+  const [barWidth, setBarWidth] = useState(width);
   const slotCount = BOTTOM_ITEMS.length;
 
   const matchedIndex = BOTTOM_ITEMS.findIndex((item) => item.key === activePage);
@@ -96,8 +95,6 @@ export default function BottomBar({ activePage, onNavigate }) {
 
   useEffect(() => {
     ballX.value = slotCenter(displayedActive) - BALL_SIZE / 2;
-    // Only re-run when the measured width changes; displayedActive is
-    // intentionally excluded so this doesn't fight the jump animation below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [barWidth]);
 
@@ -113,8 +110,6 @@ export default function BottomBar({ activePage, onNavigate }) {
         }
       }
     );
-    // The ball hops up out of its cradle, arcs across, and drops back down
-    // fully into the notch at the new icon.
     ballArc.value = withSequence(
       withTiming(-JUMP_HEIGHT, { duration: 160, easing: Easing.out(Easing.quad) }),
       withTiming(2, { duration: 130, easing: Easing.in(Easing.quad) }),
@@ -135,7 +130,6 @@ export default function BottomBar({ activePage, onNavigate }) {
   }, [activePage]);
 
   useEffect(() => {
-    // Keep the resting cradle under whichever icon is active after a resize.
     notchDepth.value = withTiming(NOTCH_DEPTH * 0.55, { duration: 200 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [barWidth]);
@@ -160,8 +154,6 @@ export default function BottomBar({ activePage, onNavigate }) {
     };
   });
 
-  // Cap the notch width to a slice of each slot so it can't bleed into a
-  // neighboring icon on narrower bars now that there are five slots.
   const notchHalfWidth = Math.min(BALL_SIZE * 0.72, (barWidth / slotCount) * 0.42);
 
   const barAnimatedProps = useAnimatedProps(() => ({
@@ -169,27 +161,24 @@ export default function BottomBar({ activePage, onNavigate }) {
   }));
 
   return (
-    <View style={[styles.wrap, { paddingBottom: insets.bottom + 10 }]} pointerEvents="box-none">
+    <View style={[styles.wrap, { paddingBottom: Math.max(16, insets.bottom) }]}>
       <View style={styles.barBox} onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}>
-        {/* A static blur backdrop can't bend with the notch path — it left a
-            straight seam showing through at the bend line — so the bar is a
-            single translucent SVG shape instead, no separate backing layer. */}
+        <BlurView intensity={35} tint="dark" style={StyleSheet.absoluteFill} />
         <Svg width={barWidth} height={BAR_HEIGHT} style={StyleSheet.absoluteFill}>
           <Defs>
             <SvgGradient id="barFill" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor="#2b2b3a" stopOpacity={0.62} />
-              <Stop offset="1" stopColor="#15151f" stopOpacity={0.62} />
+              <Stop offset="0" stopColor={COLORS.glassDarkTop} />
+              <Stop offset="1" stopColor={COLORS.glassDarkBottom} />
             </SvgGradient>
           </Defs>
-          <AnimatedPath animatedProps={barAnimatedProps} fill="url(#barFill)" stroke={COLORS.glassBorder} strokeWidth={1.5} />
+          <AnimatedPath animatedProps={barAnimatedProps} fill="url(#barFill)" stroke={COLORS.glassDarkBorder} strokeWidth={1} />
         </Svg>
 
         {/* Ball sits behind the icon row so the active icon always draws on
-            top of it, docked down into the bar's notch rather than floating
-            above the surface. */}
+            top of it, docked down into the bar's notch. */}
         <Animated.View style={[styles.ball, ballStyle]} pointerEvents="none">
           <LinearGradient
-            colors={COLORS.indicator}
+            colors={[COLORS.mango, COLORS.saffron]}
             start={{ x: 0.2, y: 0.2 }}
             end={{ x: 0.8, y: 0.8 }}
             style={styles.ballFill}
@@ -215,13 +204,13 @@ export default function BottomBar({ activePage, onNavigate }) {
 
 const styles = StyleSheet.create({
   wrap: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    bottom: 0,
+    paddingHorizontal: 16,
+    paddingTop: 8,
   },
   barBox: {
     height: BAR_HEIGHT,
+    borderRadius: RADIUS,
+    overflow: 'hidden',
   },
   row: {
     position: 'absolute',
@@ -245,7 +234,7 @@ const styles = StyleSheet.create({
     height: BALL_SIZE,
     borderRadius: BALL_SIZE / 2,
     overflow: 'hidden',
-    shadowColor: '#d4af37',
+    shadowColor: COLORS.mango,
     shadowOpacity: 0.6,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
@@ -261,8 +250,8 @@ const styles = StyleSheet.create({
     width: 9,
     height: 9,
     borderRadius: 5,
-    backgroundColor: '#e0393e',
+    backgroundColor: COLORS.crimson,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.85)',
+    borderColor: COLORS.plum,
   },
 });

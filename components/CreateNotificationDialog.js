@@ -122,7 +122,7 @@ export default function CreateNotificationDialog({ visible, onClose }) {
             <Pressable style={styles.toRow} onPress={() => setPickerOpen((v) => !v)}>
               <View style={styles.toRowIdentity}>
                 {recipient.id ? (
-                  <Avatar pfpNumber={recipient.pfp_number} size={24} />
+                  <Avatar pfpNumber={recipient.pfp_number} pfpUrl={recipient.pfp_url} size={24} />
                 ) : (
                   <View style={styles.everyoneIcon}>
                     <Ionicons name="people-outline" size={14} color={COLORS.textPrimary} />
@@ -159,7 +159,7 @@ export default function CreateNotificationDialog({ visible, onClose }) {
                   {!loadingUsers &&
                     users.map((person) => (
                       <Pressable key={person.id} style={styles.pickerRow} onPress={() => selectRecipient(person)}>
-                        <Avatar pfpNumber={person.pfp_number} size={24} />
+                        <Avatar pfpNumber={person.pfp_number} pfpUrl={person.pfp_url} size={24} />
                         <Text style={styles.pickerRowText} numberOfLines={1}>
                           {person.full_name || 'Unnamed user'}
                         </Text>

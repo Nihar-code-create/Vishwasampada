@@ -37,56 +37,56 @@ export default function QuoteOfDay() {
   }));
 
   return (
-    <GlassSurface radius={18} intensity={40} contentStyle={styles.content}>
-      <Text style={styles.label}>Quote of the Day</Text>
+    <GlassSurface radius={20} contentStyle={styles.content}>
+      <View style={styles.headRow}>
+        <Text style={styles.label}>Today's quote</Text>
+        <Pressable style={styles.refreshButton} onPress={handleRefresh} hitSlop={10}>
+          <Animated.View style={iconStyle}>
+            <Ionicons name="refresh-outline" size={19} color={COLORS.crimson} />
+          </Animated.View>
+        </Pressable>
+      </View>
       <Text style={styles.quote}>&ldquo;{quote.text}&rdquo;</Text>
       <Text style={styles.author}>— {quote.author}</Text>
-
-      <Pressable style={styles.refreshButton} onPress={handleRefresh} hitSlop={10}>
-        <Animated.View style={iconStyle}>
-          <Ionicons name="refresh-outline" size={16} color={COLORS.textPrimary} />
-        </Animated.View>
-      </Pressable>
     </GlassSurface>
   );
 }
 
 const styles = StyleSheet.create({
   content: {
-    paddingTop: 12,
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-    paddingRight: 36,
+    padding: 16,
+  },
+  headRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   label: {
     fontFamily: FONTS.semiBold,
-    fontSize: 11,
+    fontSize: 12,
     letterSpacing: 1.2,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
-    marginBottom: 6,
+    color: COLORS.labelPink,
+    flex: 1,
   },
   quote: {
     fontFamily: FONTS.medium,
-    fontSize: 14,
-    lineHeight: 20,
-    color: COLORS.textPrimary,
+    fontSize: 16,
+    lineHeight: 22,
+    color: COLORS.ink,
+    marginTop: 8,
   },
   author: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.mutedInk,
     marginTop: 6,
   },
   refreshButton: {
-    position: 'absolute',
-    right: 10,
-    bottom: 10,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 32,
+    height: 32,
+    marginTop: -6,
+    marginRight: -6,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
   },
 });

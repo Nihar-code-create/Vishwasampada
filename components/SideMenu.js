@@ -216,7 +216,7 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
             {user ? (
               <>
                 <View style={styles.signedInRow}>
-                  <Avatar pfpNumber={profile?.pfp_number} size={32} />
+                  <Avatar pfpNumber={profile?.pfp_number} pfpUrl={profile?.pfp_url} size={32} />
                   <Text style={styles.signedInAs} numberOfLines={1}>
                     Signed in as {user.email}
                   </Text>

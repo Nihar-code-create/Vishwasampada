@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "extra": {
+      "eas": {
+        "projectId": "e1adefe5-d554-4235-814e-6a95a0d28a62"
+      }
+    },
+    "android": {
+      "package": "com.nihar_17.vishwasampadaapi"
+    }
+  }
+}

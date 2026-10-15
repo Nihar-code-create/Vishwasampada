@@ -5,6 +5,9 @@ import { Ionicons } from '@expo/vector-icons';
 import GlassSurface from './GlassSurface';
 import PinDialog from './PinDialog';
 import StrictModeDialog from './StrictModeDialog';
+import SaveElectricityDialog from './SaveElectricityDialog';
+import ScreenTimeDialog from './ScreenTimeDialog';
+import WaterReminderDialog from './WaterReminderDialog';
 import { COLORS, FONTS } from '../constants/theme';
 import { useAuth } from '../contexts/AuthContext';
 import { verifyStrictModePin } from '../lib/strictMode';
@@ -15,6 +18,19 @@ const ROW_GAP = 12;
 const CARD_PADDING = 10;
 const COLUMNS = 3;
 
+// Pads a short last row with invisible flex spacers (rather than
+// stretching its tiles) so every card stays the same size regardless of
+// how many cards there are — same approach as ServiceGrid.js.
+function chunkIntoRows(items, size) {
+  const rows = [];
+  for (let i = 0; i < items.length; i += size) {
+    const row = items.slice(i, i + size);
+    while (row.length < size) row.push(null);
+    rows.push(row);
+  }
+  return rows;
+}
+
 export default function MorePage() {
   const { user, profile } = useAuth();
   const { width } = useWindowDimensions();
@@ -24,6 +40,9 @@ export default function MorePage() {
 
   const [pinGateOpen, setPinGateOpen] = useState(false);
   const [strictModeOpen, setStrictModeOpen] = useState(false);
+  const [saveElectricityOpen, setSaveElectricityOpen] = useState(false);
+  const [screenTimeOpen, setScreenTimeOpen] = useState(false);
+  const [waterRemindersOpen, setWaterRemindersOpen] = useState(false);
 
   const enabled = !!profile?.strict_mode_enabled;
 
@@ -44,34 +63,90 @@ export default function MorePage() {
     return { error: null };
   };
 
+  const cards = [
+    {
+      key: 'strictMode',
+      caption: 'FOCUS MODE',
+      icon: 'shield-checkmark',
+      iconColor: '#ffffff',
+      gradient: [COLORS.violet, '#9B7BFF'],
+      onPress: handleOpenStrictMode,
+    },
+    {
+      key: 'saveElectricity',
+      caption: 'SAVE ELECTRICITY',
+      icon: 'flash',
+      iconColor: '#ffffff',
+      gradient: [COLORS.mango, COLORS.saffron],
+      onPress: () => setSaveElectricityOpen(true),
+    },
+    {
+      key: 'screenTime',
+      caption: 'SCREEN TIME',
+      icon: 'time',
+      iconColor: COLORS.jadeInk,
+      gradient: [COLORS.jadeLight, COLORS.jade],
+      onPress: () => setScreenTimeOpen(true),
+    },
+    {
+      key: 'waterReminders',
+      caption: 'WATER REMINDERS',
+      icon: 'water',
+      iconColor: '#ffffff',
+      gradient: ['#5CC8FF', '#0EA5E9'],
+      onPress: () => setWaterRemindersOpen(true),
+    },
+  ];
+  const rows = chunkIntoRows(cards, COLUMNS);
+
   return (
     <>
-      <View style={styles.row}>
-        <Pressable style={{ width: cardWidth }} onPress={handleOpenStrictMode}>
-          <GlassSurface style={styles.card} contentStyle={styles.cardContent} intensity={45} radius={20}>
-            <LinearGradient
-              colors={COLORS.placeholder}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={{ width: imageSize, height: imageSize, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}
-            >
-              <Ionicons name="shield-checkmark-outline" size={Math.round(imageSize * 0.42)} color="#ffffff" />
-            </LinearGradient>
-            <Text style={styles.caption}>STRICT MODE</Text>
-          </GlassSurface>
-        </Pressable>
-      </View>
+      {rows.map((row, rowIndex) => (
+        <View key={rowIndex} style={styles.row}>
+          {row.map((card, index) =>
+            card ? (
+              <Pressable key={card.key} style={{ width: cardWidth }} onPress={card.onPress}>
+                <GlassSurface style={styles.card} contentStyle={styles.cardContent} radius={20}>
+                  <LinearGradient
+                    colors={card.gradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={{
+                      width: imageSize,
+                      height: imageSize,
+                      borderRadius: 18,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Ionicons name={card.icon} size={Math.round(imageSize * 0.42)} color={card.iconColor} />
+                  </LinearGradient>
+                  <Text style={styles.caption}>{card.caption}</Text>
+                </GlassSurface>
+              </Pressable>
+            ) : (
+              <View key={`spacer-${index}`} style={{ width: cardWidth }} />
+            )
+          )}
+        </View>
+      ))}
 
       <PinDialog
         visible={pinGateOpen}
         mode="verify"
-        title="Enter Strict Mode PIN"
+        title="Enter Focus Mode PIN"
         subtitle="Enter your 6-digit PIN to continue."
         onSubmit={handleVerifyPin}
         onClose={() => setPinGateOpen(false)}
       />
 
       <StrictModeDialog visible={strictModeOpen} onClose={() => setStrictModeOpen(false)} />
+
+      <SaveElectricityDialog visible={saveElectricityOpen} onClose={() => setSaveElectricityOpen(false)} />
+
+      <ScreenTimeDialog visible={screenTimeOpen} onClose={() => setScreenTimeOpen(false)} />
+
+      <WaterReminderDialog visible={waterRemindersOpen} onClose={() => setWaterRemindersOpen(false)} />
     </>
   );
 }
@@ -81,6 +156,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: ROW_GAP,
+    marginBottom: ROW_GAP,
   },
   card: {
     flex: 1,
