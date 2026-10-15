@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { query, queryOne } from './db.mjs';
 import {
   CognitoIdentityProviderClient,
@@ -23,6 +25,24 @@ const OCCUPATIONS = ['teacher', 'student', 'school_staff', 'cap_tutor', 'other']
 
 function json(status, body) {
   return { statusCode: status, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+function html(status, body) {
+  return { statusCode: status, headers: { 'Content-Type': 'text/html; charset=utf-8' }, body };
+}
+
+// Served publicly (no auth) at GET /privacy-policy — this is the URL given
+// to Play Console's App content > Privacy policy field. aws/lambda/
+// privacy-policy.html is a deploy-time copy of the repo-root one (not the
+// canonical source — re-copy it here before zipping whenever the root one
+// changes) so the content isn't duplicated inline in this file.
+const PRIVACY_POLICY_PATH = fileURLToPath(new URL('./privacy-policy.html', import.meta.url));
+let cachedPrivacyPolicyHtml;
+function getPrivacyPolicyHtml() {
+  if (cachedPrivacyPolicyHtml === undefined) {
+    cachedPrivacyPolicyHtml = fs.readFileSync(PRIVACY_POLICY_PATH, 'utf8');
+  }
+  return cachedPrivacyPolicyHtml;
 }
 
 function todayLocalISODate() {
@@ -1718,6 +1738,8 @@ export const handler = async (event) => {
   if (method === 'OPTIONS') return { statusCode: 200, body: '' };
 
   try {
+    if (path === '/privacy-policy' && method === 'GET') return html(200, getPrivacyPolicyHtml());
+
     if (path === '/auth/signup' && method === 'POST') return await signUp(body);
     if (path === '/auth/signin' && method === 'POST') return await signIn(body);
     if (path === '/auth/refresh' && method === 'POST') return await refreshSession(body);

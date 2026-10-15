@@ -453,3 +453,15 @@ create table if not exists home_banner (
 );
 
 create index if not exists idx_alarm_sounds_created_at on alarm_sounds(created_at desc);
+
+-- =====================================================================
+-- STRICT MODE / SCREEN TIME: feature removed entirely. It depended on a
+-- custom AccessibilityService that Google Play Protect flags as a
+-- "Deceptive Accessibility Tool" signature (an AccessibilityService
+-- combined with foreground-app detection + a block/redirect action) —
+-- see plugins/withStrictModeAccessibility.js's removal. Nothing in the
+-- app references this table/these columns anymore.
+-- =====================================================================
+drop table if exists strict_mode_apps;
+alter table profiles drop column if exists strict_mode_pin;
+alter table profiles drop column if exists strict_mode_enabled;

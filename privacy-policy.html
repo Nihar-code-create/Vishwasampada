@@ -126,7 +126,7 @@
   <header>
     <div class="eyebrow">Vishwasampada</div>
     <h1>Privacy Policy</h1>
-    <p class="updated">Last updated: September 10, 2026</p>
+    <p class="updated">Last updated: October 15, 2026</p>
   </header>
 
   <div class="toc">
@@ -135,7 +135,7 @@
       <li><a href="#intro">Introduction</a></li>
       <li><a href="#info-we-collect">Information We Collect</a></li>
       <li><a href="#how-we-use">How We Use Your Information</a></li>
-      <li><a href="#strict-mode">Focus Mode &amp; App Usage Data</a></li>
+      <li><a href="#payments">Payments</a></li>
       <li><a href="#storage">Data Storage &amp; Security</a></li>
       <li><a href="#sharing">How We Share Information</a></li>
       <li><a href="#retention">Data Retention &amp; Deletion</a></li>
@@ -149,7 +149,7 @@
 
   <div class="card" id="intro">
     <h2>1. Introduction</h2>
-    <p>Vishwasampada ("the App", "we", "us") is a mobile application that helps members track study streaks, manage screen time through Focus Mode, view community notifications and gallery photos, and connect with CAP tutors. This Privacy Policy explains what information we collect through the App, how we use it, and the choices you have.</p>
+    <p>Vishwasampada ("the App", "we", "us") is a mobile application that helps members track study streaks, access paid and free books/videos/services, view community notifications and gallery photos, and connect with CAP tutors. This Privacy Policy explains what information we collect through the App, how we use it, and the choices you have.</p>
     <p>By creating an account or using the App, you agree to the collection and use of information as described in this policy.</p>
   </div>
 
@@ -185,15 +185,15 @@
       <li><strong>Gallery:</strong> community photos uploaded by moderators, which you can view within the App.</li>
     </ul>
 
-    <h3>2.5 Focus Mode Data</h3>
-    <p>If you enable Focus Mode, we collect the names/package identifiers of apps you choose to restrict and the daily time limits you set for them, so this configuration can sync across your devices. See <a href="#strict-mode">Section 4</a> for details on how app usage is actually monitored.</p>
+    <h3>2.5 Payment Information</h3>
+    <p>If you purchase a paid book, video, or service, payment is processed by Razorpay, a third-party payment gateway. We receive and store the order ID, payment ID, and payment status from Razorpay to confirm your purchase — we do not collect or store your card, UPI, or bank details ourselves; those are entered directly into Razorpay's own secure checkout.</p>
   </div>
 
   <div class="card" id="how-we-use">
     <h2>3. How We Use Your Information</h2>
     <ul>
       <li>To create and maintain your account</li>
-      <li>To provide core features: streaks, notifications, gallery, Focus Mode, and tutor requests</li>
+      <li>To provide core features: streaks, notifications, gallery, books/videos/services, and tutor requests</li>
       <li>To verify CAP tutor applications</li>
       <li>To allow moderators to manage users, respond to tutor requests, and post community notifications</li>
       <li>To maintain the security and integrity of the App</li>
@@ -202,14 +202,13 @@
     <p>We do not sell your personal information, and we do not use your data for third-party advertising.</p>
   </div>
 
-  <div class="card" id="strict-mode">
-    <h2>4. Focus Mode &amp; App Usage Data</h2>
-    <p>Focus Mode is an optional feature that lets you limit or block your own use of specific apps on your Android device.</p>
+  <div class="card" id="payments">
+    <h2>4. Payments</h2>
+    <p>Some books, videos, and services in the App have a cost. When you make a purchase:</p>
     <ul>
-      <li>The App uses Android's Usage Stats and Accessibility Service permissions to detect when a restricted app is opened and to enforce the daily time limit or block you've configured, entirely on your device.</li>
-      <li>We do <strong>not</strong> transmit a record of your moment-to-moment app usage (e.g. exactly when or how long you used a specific app) to our servers. Only the list of restricted apps and the limits you set are synced, so your configuration is preserved across sessions and devices.</li>
-      <li>You may set a PIN to prevent yourself from easily disabling Focus Mode; this PIN is stored securely and is not recoverable by us in plaintext.</li>
-      <li>The <code>QUERY_ALL_PACKAGES</code> Android permission is used only to let you pick which installed apps to restrict — it is not used to collect or transmit a list of your installed apps to our servers.</li>
+      <li>Checkout is handled entirely by <strong>Razorpay</strong>, a PCI-DSS-compliant third-party payment gateway. Your card, UPI, or bank details are entered directly into Razorpay's own interface and are never seen or stored by us.</li>
+      <li>After a successful payment, Razorpay returns an order ID, payment ID, and cryptographic signature, which we store to confirm and record your purchase.</li>
+      <li>Razorpay's own privacy policy governs how it handles your payment details.</li>
     </ul>
   </div>
 
@@ -218,7 +217,7 @@
     <p>Vishwasampada is built on Amazon Web Services (AWS). Specifically:</p>
     <ul>
       <li><strong>Authentication</strong> is handled by Amazon Cognito.</li>
-      <li><strong>App data</strong> (profiles, streaks, notifications, Focus Mode configuration, tutor requests) is stored in an AWS-managed Aurora PostgreSQL database.</li>
+      <li><strong>App data</strong> (profiles, streaks, notifications, purchases, tutor requests) is stored in an AWS-managed Aurora PostgreSQL database.</li>
       <li><strong>Photos</strong> (gallery images and tutor ID photos) are stored in Amazon S3.</li>
       <li><strong>API requests</strong> are served through Amazon API Gateway and AWS Lambda over encrypted HTTPS connections.</li>
     </ul>
@@ -238,17 +237,15 @@
   <div class="card" id="retention">
     <h2>7. Data Retention &amp; Account Deletion</h2>
     <p>We retain your information for as long as your account is active, or as needed to provide you the App's features.</p>
-    <p>You can permanently delete your account and associated data at any time from the App's Account page. Deleting your account removes your profile, streak history, Focus Mode configuration, and uploaded tutor ID photo from our systems, except where we are required to retain certain records by law.</p>
+    <p>You can permanently delete your account and associated data at any time from the App's Account page. Deleting your account removes your profile, streak history, and uploaded tutor ID photo from our systems, except where we are required to retain certain records by law (e.g. payment records for purchases already made).</p>
   </div>
 
   <div class="card" id="permissions">
     <h2>8. Device Permissions</h2>
     <table>
       <tr><th>Permission</th><th>Why we ask for it</th></tr>
-      <tr><td>Camera / Photo Library</td><td>To let you take or select a photo of your CAP tutor ID card during tutor sign-up</td></tr>
-      <tr><td>Usage Access / Accessibility Service</td><td>To enforce the app time limits and blocks you configure in Focus Mode, entirely on-device</td></tr>
-      <tr><td>Query All Packages</td><td>To display your installed apps so you can choose which ones to add to Focus Mode</td></tr>
-      <tr><td>Notifications</td><td>To alert you about messages from moderators or the community</td></tr>
+      <tr><td>Camera / Photo Library</td><td>To let you take or select a photo of your CAP tutor ID card during tutor sign-up, or set a profile photo</td></tr>
+      <tr><td>Notifications</td><td>To alert you about messages from moderators or the community, and water-reminder alarms</td></tr>
     </table>
     <p>You can decline or revoke these permissions in your device settings, though doing so may limit certain features.</p>
   </div>
@@ -264,7 +261,6 @@
       <li><strong>Access &amp; correction:</strong> you can view and update most of your profile information directly within the App.</li>
       <li><strong>Deletion:</strong> you can delete your account at any time (see Section 7).</li>
       <li><strong>Notifications:</strong> you can clear or manage notifications from within the App.</li>
-      <li><strong>Focus Mode:</strong> you can add or remove restricted apps at any time (subject to your own PIN, if set).</li>
     </ul>
   </div>
 
