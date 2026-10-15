@@ -3,14 +3,9 @@ import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-na
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import GlassSurface from './GlassSurface';
-import PinDialog from './PinDialog';
-import StrictModeDialog from './StrictModeDialog';
 import SaveElectricityDialog from './SaveElectricityDialog';
-import ScreenTimeDialog from './ScreenTimeDialog';
 import WaterReminderDialog from './WaterReminderDialog';
 import { COLORS, FONTS } from '../constants/theme';
-import { useAuth } from '../contexts/AuthContext';
-import { verifyStrictModePin } from '../lib/strictMode';
 
 const CONTENT_MAX_WIDTH = 640;
 const CONTENT_HORIZONTAL_PADDING = 48;
@@ -32,46 +27,15 @@ function chunkIntoRows(items, size) {
 }
 
 export default function MorePage() {
-  const { user, profile } = useAuth();
   const { width } = useWindowDimensions();
   const contentWidth = Math.min(width, CONTENT_MAX_WIDTH) - CONTENT_HORIZONTAL_PADDING;
   const cardWidth = Math.floor((contentWidth - ROW_GAP * (COLUMNS - 1)) / COLUMNS);
   const imageSize = cardWidth - CARD_PADDING * 2;
 
-  const [pinGateOpen, setPinGateOpen] = useState(false);
-  const [strictModeOpen, setStrictModeOpen] = useState(false);
   const [saveElectricityOpen, setSaveElectricityOpen] = useState(false);
-  const [screenTimeOpen, setScreenTimeOpen] = useState(false);
   const [waterRemindersOpen, setWaterRemindersOpen] = useState(false);
 
-  const enabled = !!profile?.strict_mode_enabled;
-
-  const handleOpenStrictMode = () => {
-    if (enabled) {
-      setPinGateOpen(true);
-    } else {
-      setStrictModeOpen(true);
-    }
-  };
-
-  const handleVerifyPin = async (pin) => {
-    const { valid, error } = await verifyStrictModePin(user.id, pin);
-    if (error) return { error: new Error('Something went wrong. Try again.') };
-    if (!valid) return { error: new Error('Incorrect PIN.') };
-    setPinGateOpen(false);
-    setStrictModeOpen(true);
-    return { error: null };
-  };
-
   const cards = [
-    {
-      key: 'strictMode',
-      caption: 'FOCUS MODE',
-      icon: 'shield-checkmark',
-      iconColor: '#ffffff',
-      gradient: [COLORS.violet, '#9B7BFF'],
-      onPress: handleOpenStrictMode,
-    },
     {
       key: 'saveElectricity',
       caption: 'SAVE ELECTRICITY',
@@ -79,14 +43,6 @@ export default function MorePage() {
       iconColor: '#ffffff',
       gradient: [COLORS.mango, COLORS.saffron],
       onPress: () => setSaveElectricityOpen(true),
-    },
-    {
-      key: 'screenTime',
-      caption: 'SCREEN TIME',
-      icon: 'time',
-      iconColor: COLORS.jadeInk,
-      gradient: [COLORS.jadeLight, COLORS.jade],
-      onPress: () => setScreenTimeOpen(true),
     },
     {
       key: 'waterReminders',
@@ -131,20 +87,7 @@ export default function MorePage() {
         </View>
       ))}
 
-      <PinDialog
-        visible={pinGateOpen}
-        mode="verify"
-        title="Enter Focus Mode PIN"
-        subtitle="Enter your 6-digit PIN to continue."
-        onSubmit={handleVerifyPin}
-        onClose={() => setPinGateOpen(false)}
-      />
-
-      <StrictModeDialog visible={strictModeOpen} onClose={() => setStrictModeOpen(false)} />
-
       <SaveElectricityDialog visible={saveElectricityOpen} onClose={() => setSaveElectricityOpen(false)} />
-
-      <ScreenTimeDialog visible={screenTimeOpen} onClose={() => setScreenTimeOpen(false)} />
 
       <WaterReminderDialog visible={waterRemindersOpen} onClose={() => setWaterRemindersOpen(false)} />
     </>

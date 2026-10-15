@@ -36,8 +36,8 @@ function formatTime(hour, minute) {
 }
 
 // Every sub-view (wizard steps, summary) renders inside this single Modal
-// rather than opening one of its own — same reasoning as StrictModeDialog:
-// Android doesn't reliably deliver touches to a second stacked Modal.
+// rather than opening one of its own — Android doesn't reliably deliver
+// touches to a second stacked Modal.
 export default function WaterReminderDialog({ visible, onClose }) {
   const [settings, setSettings] = useState(null);
   const [view, setView] = useState('summary'); // 'summary' | 'wizardTime' | 'wizardGoal'

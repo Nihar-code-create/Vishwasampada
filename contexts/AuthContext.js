@@ -1,7 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { apiSignIn, apiSignOut, apiSignUp, getProfile, loadSession, onSessionChange } from '../lib/api';
-import { syncStrictModeToNative } from '../lib/strictMode';
-import { syncBlockedApps } from '../lib/strictModeNative';
 
 const AuthContext = createContext(null);
 
@@ -28,16 +26,12 @@ export function AuthProvider({ children }) {
   const refreshProfile = useCallback(async () => {
     if (!userId) {
       setProfile(null);
-      // Clears any restrictions left over from a previous account so a
-      // signed-out device doesn't stay blocking apps for nobody.
-      syncBlockedApps(false, []);
       return;
     }
     try {
       const data = await getProfile();
       setProfile(data);
       setProfileError(null);
-      syncStrictModeToNative(!!data?.strict_mode_enabled);
     } catch (error) {
       // Previously swallowed silently, leaving profile as null with no
       // indication anything went wrong — every screen reading `profile`

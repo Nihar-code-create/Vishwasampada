@@ -161,8 +161,7 @@ export default function AuthModal({ visible, onClose }) {
   // visible=false. It's rendered in two places at once — SideMenu (always
   // present) and SignInPrompt (shown on the Account page while signed out)
   // — so without unmounting, Android ends up with two native Modal windows
-  // alive simultaneously, which breaks the visible one's layout (the same
-  // root cause behind the Strict Mode dialogs' unresponsive touches).
+  // alive simultaneously, which breaks the visible one's layout.
   if (!visible) return null;
 
   const update = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
@@ -287,8 +286,8 @@ export default function AuthModal({ visible, onClose }) {
     }
 
     // Pull the account's profile row before letting the app through, so the
-    // rest of the UI (role, streak, strict mode, etc.) never renders against
-    // a stale or empty profile left over from the previous session.
+    // rest of the UI (role, streak, etc.) never renders against a stale or
+    // empty profile left over from the previous session.
     setFetchingAccount(true);
     await refreshProfile();
     setFetchingAccount(false);

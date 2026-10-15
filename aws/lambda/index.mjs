@@ -53,7 +53,7 @@ async function isTeamMemberOrMod(userId) {
 
 async function getProfile(userId) {
   const row = await queryOne(
-    `select id, full_name, role, pfp_number, pfp_key, mobile_number, country, state, city, strict_mode_enabled,
+    `select id, full_name, role, pfp_number, pfp_key, mobile_number, country, state, city,
             occupation, school_name, school_class, roll_number, tutor_status, is_public
      from profiles where id = :id`,
     { id: userId }
@@ -128,7 +128,6 @@ async function patchProfile(userId, body) {
     state: 'state',
     city: 'city',
     pfpNumber: 'pfp_number',
-    strictModeEnabled: 'strict_mode_enabled',
     schoolName: 'school_name',
     schoolClass: 'school_class',
     rollNumber: 'roll_number',
@@ -172,65 +171,6 @@ async function recordWin(userId) {
     s: nextStreak, d: today, id: userId,
   });
   return json(200, { streak: nextStreak, alreadyWonToday: false });
-}
-
-async function getStrictModeApps(userId) {
-  const { rows } = await query(
-    `select id, package_name, app_label, daily_limit_minutes, restricted from strict_mode_apps
-     where user_id = :id order by created_at asc`,
-    { id: userId }
-  );
-  return json(200, { data: rows });
-}
-
-async function addStrictModeApp(userId, body) {
-  const row = await queryOne(
-    `insert into strict_mode_apps (user_id, package_name, app_label, daily_limit_minutes)
-     values (:userId, :packageName, :appLabel, :dailyLimitMinutes)
-     on conflict (user_id, package_name) do update set
-       app_label = excluded.app_label, daily_limit_minutes = excluded.daily_limit_minutes, restricted = false
-     returning id, package_name, app_label, daily_limit_minutes, restricted`,
-    { userId, packageName: body.packageName, appLabel: body.appLabel, dailyLimitMinutes: body.dailyLimitMinutes }
-  );
-  return json(201, { data: row });
-}
-
-async function updateStrictModeApp(userId, id, body) {
-  // Setting a restricted flag and setting a daily limit are mutually
-  // exclusive actions from the UI (picking a time always means "not fully
-  // blocked"), so which key is present in the body picks the branch.
-  if ('restricted' in body) {
-    await query('update strict_mode_apps set restricted = :r where id = :id and user_id = :userId', {
-      r: !!body.restricted, id, userId,
-    });
-    return json(200, { ok: true });
-  }
-  await query(
-    'update strict_mode_apps set daily_limit_minutes = :m, restricted = false where id = :id and user_id = :userId',
-    { m: body.dailyLimitMinutes, id, userId }
-  );
-  return json(200, { ok: true });
-}
-
-async function deleteStrictModeApp(userId, id) {
-  await query('delete from strict_mode_apps where id = :id and user_id = :userId', { id, userId });
-  return json(200, { ok: true });
-}
-
-async function getStrictModePin(userId) {
-  const row = await queryOne('select strict_mode_pin from profiles where id = :id', { id: userId });
-  return json(200, { hasPin: !!row?.strict_mode_pin });
-}
-
-async function setStrictModePin(userId, pin) {
-  await query('update profiles set strict_mode_pin = :pin where id = :id', { pin, id: userId });
-  return json(200, { ok: true });
-}
-
-async function verifyStrictModePin(userId, pin) {
-  const row = await queryOne('select strict_mode_pin from profiles where id = :id', { id: userId });
-  const valid = !!row?.strict_mode_pin && row.strict_mode_pin === pin;
-  return json(200, { valid });
 }
 
 // Resolves pfp_key -> pfp_url only for the rows that actually have one set
@@ -292,7 +232,7 @@ async function deleteAdminUser(userId, targetId) {
   const target = await queryOne('select email from users where id = :id', { id: targetId });
   if (!target) return json(404, { error: 'User not found' });
 
-  // profiles/notifications/strict_mode_apps all cascade from users, but we
+  // profiles/notifications all cascade from users, but we
   // delete profiles explicitly first (same pattern as the self-service
   // deleteAccount flow) so a Cognito failure below can't leave a profile
   // pointing at a users row that's about to disappear anyway.
@@ -1792,18 +1732,8 @@ export const handler = async (event) => {
     if (path === '/streak' && method === 'GET') return await getStreak(userId);
     if (path === '/streak/win' && method === 'POST') return await recordWin(userId);
 
-    if (path === '/strict-mode-apps' && method === 'GET') return await getStrictModeApps(userId);
-    if (path === '/strict-mode-apps' && method === 'POST') return await addStrictModeApp(userId, body);
-    let m = path.match(/^\/strict-mode-apps\/([^/]+)$/);
-    if (m && method === 'PATCH') return await updateStrictModeApp(userId, m[1], body);
-    if (m && method === 'DELETE') return await deleteStrictModeApp(userId, m[1]);
-
-    if (path === '/strict-mode-pin' && method === 'GET') return await getStrictModePin(userId);
-    if (path === '/strict-mode-pin' && method === 'PUT') return await setStrictModePin(userId, body.pin);
-    if (path === '/strict-mode-pin/verify' && method === 'POST') return await verifyStrictModePin(userId, body.pin);
-
     if (path === '/users' && method === 'GET') return await listUsers(qs);
-    m = path.match(/^\/users\/([^/]+)\/profile$/);
+    let m = path.match(/^\/users\/([^/]+)\/profile$/);
     if (m && method === 'GET') return await getUserProfile(userId, m[1]);
 
     if (path === '/admin/users' && method === 'GET') return await listAdminUsers(userId, qs);

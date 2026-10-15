@@ -25,8 +25,6 @@
       "expo-video",
       "expo-font",
       "expo-dev-client",
-      "./plugins/withStrictModeAccessibility",
-      "./plugins/withLauncherQueries",
       [
         "expo-image-picker",
         {
