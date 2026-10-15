@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -20,6 +21,7 @@ import GlassSurface from './GlassSurface';
 import { COLORS, FONTS } from '../constants/theme';
 import { OCCUPATIONS, REQUIRES_SCHOOL, occupationInfo } from '../constants/occupations';
 import { useAuth } from '../contexts/AuthContext';
+import { clearBaseUrl } from '../lib/serverConfig';
 
 const EMPTY_FORM = {
   email: '',
@@ -295,6 +297,23 @@ export default function AuthModal({ visible, onClose }) {
     onClose();
   };
 
+  // The Server URL setting lives on the Account page, which requires being
+  // signed in — leaving no way back for someone stuck with a wrong/
+  // unreachable address (can't log in without a working URL, can't reach
+  // the setting to fix it without logging in first). This is that escape
+  // hatch: clearing it flips App.js's serverReady check back to false,
+  // which sends the whole app back to the "Connect to your server" screen.
+  const resetServerUrl = () => {
+    Alert.alert(
+      'Change server address?',
+      "You'll be taken back to the server setup screen to enter a new address.",
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Continue', onPress: () => clearBaseUrl() },
+      ]
+    );
+  };
+
   return (
     <Modal
       visible={visible}
@@ -493,6 +512,10 @@ export default function AuthModal({ visible, onClose }) {
 
           <View style={styles.footer}>
             {!!error && <Text style={styles.error}>{error}</Text>}
+
+            <Pressable onPress={resetServerUrl} hitSlop={6} style={styles.serverLink}>
+              <Text style={styles.serverLinkText}>Wrong server address? Change it</Text>
+            </Pressable>
 
             <Pressable style={styles.submitButton} onPress={handleSubmit} disabled={loading}>
               <LinearGradient
@@ -700,6 +723,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#b91c1c',
     marginBottom: 10,
+  },
+  serverLink: {
+    alignSelf: 'center',
+    marginBottom: 10,
+  },
+  serverLinkText: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    color: 'rgba(0,0,0,0.45)',
+    textDecorationLine: 'underline',
   },
   submitButton: {
     borderRadius: 14,
