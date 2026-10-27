@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient as SvgGradient, Stop, Path } from 'react-native-svg';
 import Animated, {
   Easing,
   runOnJS,
+  useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
@@ -27,6 +28,48 @@ const BALL_SIZE = 54;
 const BALL_REST_TOP = Math.round((BAR_HEIGHT - BALL_SIZE) / 2);
 const JUMP_HEIGHT = 22;
 const BALL_MOVE_MS = 400;
+// How far the bar's own top edge dips down around the active icon, and how
+// wide that dip is — sized so a rim of it still shows past the ball's own
+// radius, reading as the surface bending inward around the ball rather
+// than a separate patch sitting on top of it.
+const NOTCH_HALF_WIDTH = Math.round(BALL_SIZE * 0.66);
+const NOTCH_DEPTH = Math.round(BALL_SIZE * 0.58);
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+
+// Where the dip currently sits, clamped to the bar's own bounds.
+function notchBounds(width, notchCx, notchHalfWidth) {
+  'worklet';
+  const cx = Math.max(0, Math.min(width, notchCx));
+  const nw = Math.max(0, Math.min(notchHalfWidth, cx, width - cx));
+  return { left: cx - nw, right: cx + nw };
+}
+
+// The bar's own fill silhouette, in one closed path: flat along the top
+// edge except where it bends down into the dip (two tangent-matched cubic
+// beziers, so the curve is smooth both where it leaves the flat edge and
+// at its own lowest point), then straight down the sides and across the
+// bottom. This fills the bar everywhere *except* the thin crescent above
+// the dip — that sliver is left open so the plain blur underneath (no
+// tint) shows through there, reading as the surface bending inward rather
+// than a tinted patch sitting on top of a flat bar.
+function buildBarPath(width, height, notchCx, notchHalfWidth, notchDepth) {
+  'worklet';
+  const { left, right } = notchBounds(width, notchCx, notchHalfWidth);
+  const half = (right - left) / 2;
+  if (half <= 0.5 || notchDepth <= 0.5) {
+    return `M 0 0 L ${width} 0 L ${width} ${height} L 0 ${height} Z`;
+  }
+  return [
+    `M 0 0`,
+    `L ${left} 0`,
+    `C ${left + half * 0.56} 0 ${left + half - half * 0.3} ${notchDepth} ${left + half} ${notchDepth}`,
+    `C ${left + half + half * 0.3} ${notchDepth} ${right - half * 0.56} 0 ${right} 0`,
+    `L ${width} 0`,
+    `L ${width} ${height}`,
+    `L 0 ${height}`,
+    `Z`,
+  ].join(' ');
+}
 
 // `hidden` is true for whichever slot the ball is currently docked on —
 // that item's icon now shows inside the ball itself instead, so the row
@@ -117,19 +160,33 @@ export default function BottomBar({ activePage, onNavigate }) {
     };
   });
 
+  const notchHalfWidth = Math.min(NOTCH_HALF_WIDTH, (barWidth / slotCount) * 0.42);
+
+  const barPathProps = useAnimatedProps(() => ({
+    d: buildBarPath(barWidth, BAR_HEIGHT, ballX.value + BALL_SIZE / 2, notchHalfWidth, NOTCH_DEPTH),
+  }));
+
   return (
     <View style={[styles.wrap, { paddingBottom: Math.max(16, insets.bottom) }]}>
       {/* stage is the shared coordinate space for the bar, the ball and the
           icon row — all size themselves off its own measured width, so a
           slot's center lines up exactly the same way for each of them. */}
       <View style={styles.stage} onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}>
-        {/* One single flat surface for the whole bar. */}
+        {/* One single surface for the whole bar: a plain blur underneath,
+            with the dark glass tint drawn as one shape on top whose own
+            outline dips inward around the ball — not a separate patch, the
+            bar's own top edge bending in. */}
         <View style={[styles.bar, { width: barWidth }]}>
           <BlurView intensity={35} tint="dark" style={StyleSheet.absoluteFill} />
-          <LinearGradient
-            colors={[COLORS.glassDarkTop, COLORS.glassDarkBottom]}
-            style={StyleSheet.absoluteFill}
-          />
+          <Svg width={barWidth} height={BAR_HEIGHT} style={StyleSheet.absoluteFill}>
+            <Defs>
+              <SvgGradient id="barFill" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor={COLORS.glassDarkTop} />
+                <Stop offset="1" stopColor={COLORS.glassDarkBottom} />
+              </SvgGradient>
+            </Defs>
+            <AnimatedPath animatedProps={barPathProps} fill="url(#barFill)" />
+          </Svg>
         </View>
 
         {/* Ball and icon row sit on top of the bar. The ball shows its
