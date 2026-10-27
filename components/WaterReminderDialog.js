@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,6 +21,7 @@ import {
   cancelAll,
   computeSchedule,
   getSettings,
+  requestExactAlarmPermission,
   requestNotificationPermission,
   saveSettings,
 } from '../lib/waterReminders';
@@ -82,6 +85,24 @@ export default function WaterReminderDialog({ visible, onClose }) {
     setView('wizardTime');
   };
 
+  // Android 12+ needs a separate trip to system settings to allow exact-
+  // time alarms (see requestExactAlarmPermission) — asked once, with a
+  // plain-language reason first since jumping straight to a settings
+  // screen with no context reads as broken.
+  const promptExactAlarmPermission = () => {
+    if (Platform.OS !== 'android' || settings.exactAlarmPromptShown) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      Alert.alert(
+        'One more permission',
+        'So your water alarm rings right on time, allow "Alarms & reminders" access for Vishwasampada on the next screen.',
+        [{ text: 'Continue', onPress: () => requestExactAlarmPermission().then(resolve) }],
+        { cancelable: false }
+      );
+    });
+  };
+
   const finishWizard = async () => {
     setError('');
     setSaving(true);
@@ -93,10 +114,13 @@ export default function WaterReminderDialog({ visible, onClose }) {
       return;
     }
 
+    await promptExactAlarmPermission();
+
     const next = {
       ...settings,
       onboarded: true,
       enabled: true,
+      exactAlarmPromptShown: true,
       wakeHour: wake.hour,
       wakeMinute: wake.minute,
       sleepHour: sleep.hour,
@@ -308,10 +332,27 @@ export default function WaterReminderDialog({ visible, onClose }) {
 
                   {!!error && <Text style={styles.error}>{error}</Text>}
 
-                  <Pressable style={styles.editLink} onPress={startEdit}>
-                    <Ionicons name="create-outline" size={14} color={COLORS.textAccent} />
-                    <Text style={styles.editLinkText}>Edit</Text>
-                  </Pressable>
+                  <View style={styles.linkRow}>
+                    <Pressable style={styles.editLink} onPress={startEdit}>
+                      <Ionicons name="create-outline" size={14} color={COLORS.textAccent} />
+                      <Text style={styles.editLinkText}>Edit</Text>
+                    </Pressable>
+
+                    {Platform.OS === 'android' && (
+                      <Pressable
+                        style={styles.editLink}
+                        onPress={async () => {
+                          await requestExactAlarmPermission();
+                          const updated = { ...settings, exactAlarmPromptShown: true };
+                          setSettings(updated);
+                          await saveSettings(updated);
+                        }}
+                      >
+                        <Ionicons name="alarm-outline" size={14} color={COLORS.textAccent} />
+                        <Text style={styles.editLinkText}>Alarm permission</Text>
+                      </Pressable>
+                    )}
+                  </View>
 
                   <Pressable
                     style={settings.enabled ? styles.turnOffButton : styles.primaryButton}
@@ -449,6 +490,11 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.semiBold,
     fontSize: 13,
     color: COLORS.textPrimary,
+  },
+  linkRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 20,
   },
   editLink: {
     flexDirection: 'row',
