@@ -1,15 +1,17 @@
-// Preset alarm sounds for Water Reminders — pick any of these, or upload a
-// custom file from the device instead (see AlarmSoundPicker.js). These URLs
-// are placeholders; replace each with a real direct mp3/wav link.
+// Built-in alarm sounds for Water Reminders. All bundled with the app (no
+// server-hosted/mod-uploaded ringtones anymore — that path was dropped in
+// favor of these, which always work offline and need no caching). `url` is
+// passed straight into expo-audio's createAudioPlayer, so each entry is a
+// require() (resolved module id), not a bare string path.
 export const ALARM_SOUNDS = [
-  { id: 'classic', label: 'Classic Alarm', url: 'assets/sounds/classic-alarm.mp3' },
-  { id: 'gentle-chime', label: 'Gentle Chime', url: 'https://REPLACE_WITH_REAL_ALARM_URL_2.mp3' },
-  { id: 'digital-beep', label: 'Digital Beep', url: 'https://REPLACE_WITH_REAL_ALARM_URL_3.mp3' },
-  { id: 'morning-bell', label: 'Morning Bell', url: 'https://REPLACE_WITH_REAL_ALARM_URL_4.mp3' },
-  { id: 'soft-piano', label: 'Soft Piano', url: 'https://REPLACE_WITH_REAL_ALARM_URL_5.mp3' },
-  { id: 'marimba', label: 'Marimba', url: 'https://REPLACE_WITH_REAL_ALARM_URL_6.mp3' },
-  { id: 'rooster', label: 'Rooster', url: 'https://REPLACE_WITH_REAL_ALARM_URL_7.mp3' },  
-  { id: 'ocean-wave', label: 'Ocean Wave', url: 'https://REPLACE_WITH_REAL_ALARM_URL_8.mp3' },
-  { id: 'electronic-pulse', label: 'Electronic  Pulse', url: 'https://REPLACE_WITH_REAL_ALARM_URL_9.mp3' },
-  { id: 'old-clock', label: 'Old Clock', url: 'https://REPLACE_WITH_REAL_ALARM_URL_10.mp3' },
+  { id: 'classic', label: 'Classic Alarm', url: require('../assets/Sounds/classic.mp3') },
+  { id: 'alarm_classic', label: 'Alarm Classic', url: require('../assets/Sounds/alarm_classic.mp3') },
+  { id: 'bansuri', label: 'Bansuri', url: require('../assets/Sounds/bansuri.mp3') },
+  { id: 'aria_math', label: 'Aria Math', url: require('../assets/Sounds/aria_math.mp3') },
+  { id: 'can_you_hear_the_music', label: 'Can You Hear The Music', url: require('../assets/Sounds/can_you_hear_the_music.mp3') },
+  { id: 'dance_of_the_water', label: 'Dance Of The Water', url: require('../assets/Sounds/dance_of_the_water.mp3') },
+  { id: 'interstellar_chase', label: 'Interstellar Chase', url: require('../assets/Sounds/interstellar_chase.mp3') },
+  { id: 'krishna_flute', label: 'Krishna Flute', url: require('../assets/Sounds/krishna_flute.mp3') },
+  { id: 'minecraft_nostalgic', label: 'Minecraft Nostalgic', url: require('../assets/Sounds/minecraft_nostalgic.mp3') },
+  { id: 'salt_water', label: 'Salt Water', url: require('../assets/Sounds/salt_water.mp3') },
 ];

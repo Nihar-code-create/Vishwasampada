@@ -24,6 +24,7 @@ import {
   requestExactAlarmPermission,
   requestNotificationPermission,
   saveSettings,
+  syncAlarmSoundToNative,
 } from '../lib/waterReminders';
 
 const GOAL_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -39,8 +40,8 @@ function formatTime(hour, minute) {
 }
 
 // Every sub-view (wizard steps, summary) renders inside this single Modal
-// rather than opening one of its own — Android doesn't reliably deliver
-// touches to a second stacked Modal.
+// rather than opening one of its own — same reasoning as StrictModeDialog:
+// Android doesn't reliably deliver touches to a second stacked Modal.
 export default function WaterReminderDialog({ visible, onClose }) {
   const [settings, setSettings] = useState(null);
   const [view, setView] = useState('summary'); // 'summary' | 'wizardTime' | 'wizardGoal'
@@ -166,37 +167,27 @@ export default function WaterReminderDialog({ visible, onClose }) {
     }
   };
 
-  // Sound choice doesn't affect the schedule itself — WaterAlarmModal reads
-  // it fresh each time an alarm fires — so this just saves, no rescheduling.
+  // Sound choice doesn't affect the schedule itself (no need to
+  // reschedule) — just saves, and pushes the new choice straight to the
+  // native alarm bridge so the very next ring already uses it rather than
+  // waiting for some later reschedule to pick it up.
   const handleSelectPresetSound = async (alarmSoundId) => {
     const updated = {
       ...settings,
       alarmSoundId,
       customAlarmUri: null,
       customAlarmName: null,
-      serverAlarmSoundId: null,
-      serverAlarmSoundLabel: null,
     };
     setSettings(updated);
     await saveSettings(updated);
+    await syncAlarmSoundToNative(updated);
   };
 
   const handleSelectCustomSound = async (customAlarmUri, customAlarmName) => {
-    const updated = { ...settings, customAlarmUri, customAlarmName, serverAlarmSoundId: null, serverAlarmSoundLabel: null };
+    const updated = { ...settings, customAlarmUri, customAlarmName };
     setSettings(updated);
     await saveSettings(updated);
-  };
-
-  const handleSelectServerSound = async (serverAlarmSoundId, serverAlarmSoundLabel) => {
-    const updated = {
-      ...settings,
-      serverAlarmSoundId,
-      serverAlarmSoundLabel,
-      customAlarmUri: null,
-      customAlarmName: null,
-    };
-    setSettings(updated);
-    await saveSettings(updated);
+    await syncAlarmSoundToNative(updated);
   };
 
   const preview = computeSchedule({
@@ -324,10 +315,8 @@ export default function WaterReminderDialog({ visible, onClose }) {
                     alarmSoundId={settings.alarmSoundId}
                     customAlarmUri={settings.customAlarmUri}
                     customAlarmName={settings.customAlarmName}
-                    serverAlarmSoundId={settings.serverAlarmSoundId}
                     onSelectPreset={handleSelectPresetSound}
                     onSelectCustom={handleSelectCustomSound}
-                    onSelectServer={handleSelectServerSound}
                   />
 
                   {!!error && <Text style={styles.error}>{error}</Text>}
