@@ -1698,8 +1698,16 @@ async function refreshSession(body) {
       AuthParameters: { REFRESH_TOKEN: refreshToken },
     }));
     return json(200, tokensFromAuthResult(auth.AuthenticationResult));
-  } catch {
-    return json(401, { error: 'Session expired' });
+  } catch (error) {
+    // Only Cognito explicitly saying the refresh token itself is bad
+    // (revoked, expired, or the user disabled/deleted) should sign anyone
+    // out — a throttled/unavailable Cognito or a network blip reaching it
+    // is transient and must not log out someone who's still validly signed
+    // in (the client only clears the local session on a 401 here).
+    if (error.name === 'NotAuthorizedException' || error.name === 'UserNotFoundException') {
+      return json(401, { error: 'Session expired' });
+    }
+    return json(503, { error: 'Could not refresh session right now. Please try again.' });
   }
 }
 
