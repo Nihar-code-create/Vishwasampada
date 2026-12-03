@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -18,10 +18,21 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { Country, State, City } from 'country-state-city';
 import GlassSurface from './GlassSurface';
+import PasswordField from './PasswordField';
+import ForgotPasswordModal from './ForgotPasswordModal';
+import BirthdayDatePicker from './BirthdayDatePicker';
+import BirthdayCelebrationDialog from './BirthdayCelebrationDialog';
+import SchoolPicker from './SchoolPicker';
 import { COLORS, FONTS } from '../constants/theme';
 import { OCCUPATIONS, REQUIRES_SCHOOL, occupationInfo } from '../constants/occupations';
+import { PRIVACY_POLICY_URL, TERMS_URL } from '../constants/legal';
 import { useAuth } from '../contexts/AuthContext';
-import { clearBaseUrl } from '../lib/serverConfig';
+import { useLanguage } from '../contexts/LanguageContext';
+import { postForgotPasswordRequest } from '../lib/api';
+import { updateBirthday } from '../lib/profile';
+import { calculateAge, toISODate } from '../lib/birthday';
+
+const DEFAULT_BIRTHDAY_YEAR = new Date().getFullYear() - 20;
 
 const EMPTY_FORM = {
   email: '',
@@ -35,7 +46,9 @@ const EMPTY_FORM = {
   stateCode: '',
   city: '',
   occupation: '',
+  schoolId: null,
   schoolName: '',
+  schoolArea: '',
   schoolClass: '',
   rollNumber: '',
   tutorIdPhoto: null,
@@ -50,10 +63,11 @@ function filterByName(list, query) {
 }
 
 function LocationField({ label, value, onChangeText, onFocus, active, suggestions, onSelect, editable = true }) {
+  const { fonts } = useLanguage();
   return (
     <View style={styles.locationField}>
       <TextInput
-        style={[styles.input, styles.locationInput, !editable && styles.inputDisabled]}
+        style={[styles.input, styles.locationInput, { fontFamily: fonts.regular }, !editable && styles.inputDisabled]}
         placeholder={label}
         placeholderTextColor="rgba(0,0,0,0.4)"
         value={value}
@@ -61,6 +75,10 @@ function LocationField({ label, value, onChangeText, onFocus, active, suggestion
         onFocus={onFocus}
         editable={editable}
       />
+      {/* Suggestion names come from country-state-city (country/state/city
+          names), not our translation dictionaries — that library has no
+          i18n of its own, so these stay in English regardless of app
+          language. */}
       {active && suggestions.length > 0 && (
         <View style={styles.suggestions}>
           {suggestions.map((item) => (
@@ -79,12 +97,13 @@ function LocationField({ label, value, onChangeText, onFocus, active, suggestion
 }
 
 function OccupationField({ value, open, onToggle, onSelect }) {
+  const { t, fonts } = useLanguage();
   const selected = occupationInfo(value);
   return (
     <View style={styles.occupationField}>
       <Pressable style={[styles.input, styles.occupationInput]} onPress={onToggle}>
-        <Text style={selected ? styles.occupationValueText : styles.occupationPlaceholder}>
-          {selected ? selected.label : 'Occupation'}
+        <Text style={[selected ? styles.occupationValueText : styles.occupationPlaceholder, { fontFamily: fonts.regular }]}>
+          {selected ? t(`occupations.${selected.labelKey}`) : t('auth.occupationPlaceholder')}
         </Text>
         <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
       </Pressable>
@@ -92,7 +111,7 @@ function OccupationField({ value, open, onToggle, onSelect }) {
         <View style={styles.suggestions}>
           {OCCUPATIONS.map((item) => (
             <Pressable key={item.key} style={styles.suggestionRow} onPress={() => onSelect(item.key)}>
-              <Text style={styles.suggestionText}>{item.label}</Text>
+              <Text style={[styles.suggestionText, { fontFamily: fonts.regular }]}>{t(`occupations.${item.labelKey}`)}</Text>
             </Pressable>
           ))}
         </View>
@@ -101,53 +120,61 @@ function OccupationField({ value, open, onToggle, onSelect }) {
   );
 }
 
+// Nesting a tappable <Text> inside a plain (non-Pressable) <Text> is RN's
+// standard way to make just a substring tappable — the checkbox itself is
+// a separate Pressable so toggling it never fights with opening a link.
+function TermsAgreement({ checked, onToggle }) {
+  const { t, fonts } = useLanguage();
+  const openLink = (url) => Linking.openURL(url).catch(() => {});
+  const suffix = t('auth.agreementSuffix');
+
+  return (
+    <View style={styles.agreementRow}>
+      <Pressable
+        style={[styles.checkbox, checked && styles.checkboxChecked]}
+        onPress={onToggle}
+        hitSlop={8}
+      >
+        {checked && <Ionicons name="checkmark" size={13} color="#ffffff" />}
+      </Pressable>
+      <Text style={[styles.agreementText, { fontFamily: fonts.regular }]}>
+        {t('auth.agreementPrefix')}{' '}
+        <Text style={styles.agreementLink} onPress={() => openLink(TERMS_URL)}>
+          {t('auth.termsLink')}
+        </Text>{' '}
+        {t('auth.agreementJoiner')}{' '}
+        <Text style={styles.agreementLink} onPress={() => openLink(PRIVACY_POLICY_URL)}>
+          {t('auth.privacyLink')}
+        </Text>
+        {suffix ? ` ${suffix}` : ''}
+      </Text>
+    </View>
+  );
+}
+
 function TutorIdPhotoField({ photo, onPick, error }) {
+  const { t, fonts } = useLanguage();
   return (
     <View style={styles.tutorPhotoField}>
-      <Text style={styles.tutorPhotoLabel}>Photo of your CAP tutor ID card</Text>
+      <Text style={[styles.tutorPhotoLabel, { fontFamily: fonts.medium }]}>{t('auth.tutorIdLabel')}</Text>
       <Pressable style={styles.tutorPhotoBox} onPress={onPick}>
         {photo ? (
           <Image source={{ uri: photo.uri }} style={styles.tutorPhotoPreview} resizeMode="cover" />
         ) : (
           <View style={styles.tutorPhotoPlaceholder}>
             <Ionicons name="camera-outline" size={22} color="rgba(0,0,0,0.4)" />
-            <Text style={styles.tutorPhotoPlaceholderText}>Tap to upload</Text>
+            <Text style={[styles.tutorPhotoPlaceholderText, { fontFamily: fonts.regular }]}>{t('auth.tutorIdTapToUpload')}</Text>
           </View>
         )}
       </Pressable>
-      <Text style={styles.tutorPhotoHint}>
-        Your CAP tutor features unlock after a mod verifies your ID (usually within 2 days).
-      </Text>
-    </View>
-  );
-}
-
-function PasswordField({ placeholder, value, onChangeText, onFocus }) {
-  const [visible, setVisible] = useState(false);
-  return (
-    <View style={styles.passwordWrap}>
-      <TextInput
-        style={[styles.input, styles.passwordInput]}
-        placeholder={placeholder}
-        placeholderTextColor="rgba(0,0,0,0.4)"
-        secureTextEntry={!visible}
-        value={value}
-        onChangeText={onChangeText}
-        onFocus={onFocus}
-      />
-      <Pressable style={styles.eyeButton} onPress={() => setVisible((v) => !v)} hitSlop={8}>
-        <Ionicons
-          name={visible ? 'eye-off-outline' : 'eye-outline'}
-          size={18}
-          color="rgba(0,0,0,0.5)"
-        />
-      </Pressable>
+      <Text style={[styles.tutorPhotoHint, { fontFamily: fonts.regular }]}>{t('auth.tutorIdHint')}</Text>
     </View>
   );
 }
 
 export default function AuthModal({ visible, onClose }) {
-  const { signIn, signUp, refreshProfile } = useAuth();
+  const { signIn, signUp, refreshProfile, setPostSignupFlowActive } = useAuth();
+  const { t, fonts } = useLanguage();
   const { height: windowHeight } = useWindowDimensions();
   const [mode, setMode] = useState('login');
   const [form, setForm] = useState(EMPTY_FORM);
@@ -156,12 +183,32 @@ export default function AuthModal({ visible, onClose }) {
   const [error, setError] = useState('');
   const [activeField, setActiveField] = useState(null);
   const [occupationOpen, setOccupationOpen] = useState(false);
+  const [forgotPasswordVisible, setForgotPasswordVisible] = useState(false);
+  const [forgotPasswordEmail, setForgotPasswordEmail] = useState('');
+  const [sendingResetCode, setSendingResetCode] = useState(false);
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
+
+  // Unquittable post-signup flow: null while the normal login/signup form
+  // shows, 'birthday' while asking for it, 'celebration' while the confetti
+  // plays. Only ever entered right after a successful sign-UP (not login) —
+  // see handleSubmit. The username step that follows birthday for brand-new
+  // signups isn't handled here — it's UsernameGate, mounted once at the App
+  // level, which also covers every existing account that still has no
+  // username; doing it there instead of as a third step in this same flow
+  // avoids this Modal and UsernameGate's ever needing to be visible at once
+  // (same Android double-Modal issue as the comment above this component).
+  const [postSignupStep, setPostSignupStep] = useState(null);
+  const [birthdayDate, setBirthdayDate] = useState({ day: 1, month: 0, year: DEFAULT_BIRTHDAY_YEAR });
+  const [birthdaySaving, setBirthdaySaving] = useState(false);
+  const [birthdayError, setBirthdayError] = useState('');
+  const [celebrationAge, setCelebrationAge] = useState(null);
 
   // Without this, AuthModal stays mounted (just invisible) even when
   // visible=false. It's rendered in two places at once — SideMenu (always
   // present) and SignInPrompt (shown on the Account page while signed out)
   // — so without unmounting, Android ends up with two native Modal windows
-  // alive simultaneously, which breaks the visible one's layout.
+  // alive simultaneously, which breaks the visible one's layout (the same
+  // root cause behind the Strict Mode dialogs' unresponsive touches).
   if (!visible) return null;
 
   const update = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
@@ -171,7 +218,9 @@ export default function AuthModal({ visible, onClose }) {
       ...f,
       occupation: key,
       // Clear fields that don't apply to the newly chosen occupation.
+      schoolId: REQUIRES_SCHOOL.has(key) ? f.schoolId : null,
       schoolName: REQUIRES_SCHOOL.has(key) ? f.schoolName : '',
+      schoolArea: REQUIRES_SCHOOL.has(key) ? f.schoolArea : '',
       schoolClass: key === 'student' ? f.schoolClass : '',
       rollNumber: key === 'student' ? f.rollNumber : '',
       tutorIdPhoto: key === 'cap_tutor' ? f.tutorIdPhoto : null,
@@ -187,13 +236,13 @@ export default function AuthModal({ visible, onClose }) {
     try {
       ImagePicker = await import('expo-image-picker');
     } catch {
-      setError('Photo upload needs an app update. Please try again after the app is updated.');
+      setError(t('auth.errors.photoUpdateNeeded'));
       return;
     }
 
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
-      setError('Photo library permission is required to upload your ID card.');
+      setError(t('auth.errors.photoPermissionRequired'));
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -245,30 +294,37 @@ export default function AuthModal({ visible, onClose }) {
     setError('');
 
     if (!form.email || !form.password) {
-      setError('Email and password are required.');
+      setError(t('auth.errors.emailPasswordRequired'));
       return;
     }
 
     if (mode === 'signup' && form.password !== form.confirmPassword) {
-      setError('Passwords do not match.');
+      setError(t('auth.errors.passwordsDontMatch'));
       return;
     }
 
     if (mode === 'signup') {
       if (!form.occupation) {
-        setError('Please select your occupation.');
+        setError(t('auth.errors.occupationRequired'));
         return;
       }
-      if (REQUIRES_SCHOOL.has(form.occupation) && !form.schoolName.trim()) {
-        setError('School name is required.');
+      // Requires an actual selection (schoolId set via SchoolPicker), not
+      // just typed text — that's what keeps school-targeted notifications
+      // meaningful (see aws/schema.sql's notifications.target_school_id).
+      if (REQUIRES_SCHOOL.has(form.occupation) && !form.schoolId) {
+        setError(t('auth.errors.schoolNameRequired'));
         return;
       }
       if (form.occupation === 'student' && (!form.schoolClass.trim() || !form.rollNumber.trim())) {
-        setError('Class and roll number are required.');
+        setError(t('auth.errors.classRollRequired'));
         return;
       }
       if (form.occupation === 'cap_tutor' && !form.tutorIdPhoto) {
-        setError('Please upload a photo of your CAP tutor ID card.');
+        setError(t('auth.errors.tutorIdRequired'));
+        return;
+      }
+      if (!agreedToTerms) {
+        setError(t('auth.errors.termsRequired'));
         return;
       }
     }
@@ -286,41 +342,89 @@ export default function AuthModal({ visible, onClose }) {
     }
 
     // Pull the account's profile row before letting the app through, so the
-    // rest of the UI (role, streak, etc.) never renders against a stale or
-    // empty profile left over from the previous session.
+    // rest of the UI (role, streak, strict mode, etc.) never renders against
+    // a stale or empty profile left over from the previous session.
     setFetchingAccount(true);
     await refreshProfile();
     setFetchingAccount(false);
 
+    const wasSignup = mode === 'signup';
     setForm(EMPTY_FORM);
+    setAgreedToTerms(false);
+
+    if (wasSignup) {
+      // Tells UsernameGate (mounted separately, at the App level) to stay
+      // hidden until this unquittable flow actually closes — see its own
+      // comment and setPostSignupFlowActive's in AuthContext for why.
+      setPostSignupFlowActive(true);
+      setBirthdayDate({ day: 1, month: 0, year: DEFAULT_BIRTHDAY_YEAR });
+      setBirthdayError('');
+      setPostSignupStep('birthday');
+      return;
+    }
     onClose();
   };
 
-  // The Server URL setting lives on the Account page, which requires being
-  // signed in — leaving no way back for someone stuck with a wrong/
-  // unreachable address (can't log in without a working URL, can't reach
-  // the setting to fix it without logging in first). This is that escape
-  // hatch: clearing it flips App.js's serverReady check back to false,
-  // which sends the whole app back to the "Connect to your server" screen.
-  const resetServerUrl = () => {
-    Alert.alert(
-      'Change server address?',
-      "You'll be taken back to the server setup screen to enter a new address.",
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Continue', onPress: () => clearBaseUrl() },
-      ]
-    );
+  const handleSaveBirthday = async () => {
+    const { day, month, year } = birthdayDate;
+    const currentYear = new Date().getFullYear();
+    if (!year || year < 1900 || year > currentYear) {
+      setBirthdayError('Please enter a valid year.');
+      return;
+    }
+    setBirthdayError('');
+    setBirthdaySaving(true);
+    const isoDate = toISODate({ day, month, year });
+    const { error: saveError } = await updateBirthday(isoDate);
+    setBirthdaySaving(false);
+    if (saveError) {
+      setBirthdayError(saveError.message || 'Could not save your birthday. Please try again.');
+      return;
+    }
+    await refreshProfile();
+    setCelebrationAge(calculateAge(isoDate));
+    setPostSignupStep('celebration');
   };
 
+  const handleCelebrationDone = () => {
+    setPostSignupStep(null);
+    setPostSignupFlowActive(false);
+    onClose();
+  };
+
+  // Uses whatever's already typed in the email field above — no separate
+  // "enter your email" step. Checks it against the backend silently and
+  // only surfaces a dialog once a code has actually been sent.
+  const handleForgotPassword = async () => {
+    const email = form.email.trim();
+    if (!email) {
+      setError(t('auth.errors.enterEmailFirst'));
+      return;
+    }
+    setError('');
+    setSendingResetCode(true);
+    try {
+      await postForgotPasswordRequest(email);
+      setForgotPasswordEmail(email);
+      setForgotPasswordVisible(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSendingResetCode(false);
+    }
+  };
+
+  const unquittable = fetchingAccount || postSignupStep === 'birthday';
+
   return (
+    <>
     <Modal
-      visible={visible}
+      visible={visible && postSignupStep !== 'celebration'}
       transparent
       animationType="fade"
-      onRequestClose={fetchingAccount ? undefined : onClose}
+      onRequestClose={unquittable ? undefined : onClose}
     >
-      <Pressable style={styles.backdrop} onPress={fetchingAccount ? undefined : onClose} />
+      <Pressable style={styles.backdrop} onPress={unquittable ? undefined : onClose} />
 
       <KeyboardAvoidingView
         style={styles.centerWrap}
@@ -334,15 +438,45 @@ export default function AuthModal({ visible, onClose }) {
           style={styles.card}
           contentStyle={styles.cardContent}
         >
-          {fetchingAccount ? (
+          {postSignupStep === 'birthday' ? (
+            <View style={styles.birthdayWrap}>
+              <Text style={[styles.title, { fontFamily: fonts.bold }]}>When's your birthday?</Text>
+              <Text style={styles.birthdaySubtitle}>
+                We'll use this to wish you on your birthday — you can edit it later from Account.
+              </Text>
+              <BirthdayDatePicker
+                day={birthdayDate.day}
+                month={birthdayDate.month}
+                year={birthdayDate.year}
+                onChange={setBirthdayDate}
+              />
+              {!!birthdayError && <Text style={styles.error}>{birthdayError}</Text>}
+              <Pressable style={styles.submitButton} onPress={handleSaveBirthday} disabled={birthdaySaving}>
+                <LinearGradient
+                  colors={COLORS.indicator}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.submitFill}
+                >
+                  {birthdaySaving ? (
+                    <ActivityIndicator color="#1c1408" />
+                  ) : (
+                    <Text style={[styles.submitText, { fontFamily: fonts.bold }]}>Continue</Text>
+                  )}
+                </LinearGradient>
+              </Pressable>
+            </View>
+          ) : fetchingAccount ? (
             <View style={styles.fetchingWrap}>
               <ActivityIndicator size="large" color={COLORS.textPrimary} />
-              <Text style={styles.fetchingText}>Fetching account details…</Text>
+              <Text style={[styles.fetchingText, { fontFamily: fonts.semiBold }]}>{t('auth.fetchingAccount')}</Text>
             </View>
           ) : (
             <>
           <View style={styles.header}>
-            <Text style={styles.title}>{mode === 'login' ? 'Log In' : 'Create Account'}</Text>
+            <Text style={[styles.title, { fontFamily: fonts.bold }]}>
+              {mode === 'login' ? t('auth.logInTitle') : t('auth.createAccountTitle')}
+            </Text>
             <Pressable onPress={onClose} hitSlop={10}>
               <Ionicons name="close" size={20} color={COLORS.textPrimary} />
             </Pressable>
@@ -350,10 +484,14 @@ export default function AuthModal({ visible, onClose }) {
 
           <View style={styles.tabs}>
             <Pressable style={styles.tab} onPress={() => setMode('login')}>
-              <Text style={[styles.tabText, mode === 'login' && styles.tabTextActive]}>Log In</Text>
+              <Text style={[styles.tabText, { fontFamily: fonts.semiBold }, mode === 'login' && styles.tabTextActive]}>
+                {t('auth.logInTab')}
+              </Text>
             </Pressable>
             <Pressable style={styles.tab} onPress={() => setMode('signup')}>
-              <Text style={[styles.tabText, mode === 'signup' && styles.tabTextActive]}>Sign Up</Text>
+              <Text style={[styles.tabText, { fontFamily: fonts.semiBold }, mode === 'signup' && styles.tabTextActive]}>
+                {t('auth.signUpTab')}
+              </Text>
             </Pressable>
           </View>
 
@@ -364,8 +502,8 @@ export default function AuthModal({ visible, onClose }) {
           >
             {mode === 'signup' && (
               <TextInput
-                style={styles.input}
-                placeholder="Full name"
+                style={[styles.input, { fontFamily: fonts.regular }]}
+                placeholder={t('auth.fullNamePlaceholder')}
                 placeholderTextColor="rgba(0,0,0,0.4)"
                 value={form.fullName}
                 onChangeText={update('fullName')}
@@ -374,8 +512,8 @@ export default function AuthModal({ visible, onClose }) {
             )}
 
             <TextInput
-              style={styles.input}
-              placeholder="Email"
+              style={[styles.input, { fontFamily: fonts.regular }]}
+              placeholder={t('auth.emailPlaceholder')}
               placeholderTextColor="rgba(0,0,0,0.4)"
               autoCapitalize="none"
               keyboardType="email-address"
@@ -385,7 +523,7 @@ export default function AuthModal({ visible, onClose }) {
             />
 
             <PasswordField
-              placeholder="Password"
+              placeholder={t('auth.passwordPlaceholder')}
               value={form.password}
               onChangeText={update('password')}
               onFocus={() => setActiveField(null)}
@@ -394,15 +532,15 @@ export default function AuthModal({ visible, onClose }) {
             {mode === 'signup' && (
               <>
                 <PasswordField
-                  placeholder="Re-enter password"
+                  placeholder={t('auth.reEnterPasswordPlaceholder')}
                   value={form.confirmPassword}
                   onChangeText={update('confirmPassword')}
                   onFocus={() => setActiveField(null)}
                 />
 
                 <TextInput
-                  style={styles.input}
-                  placeholder="Mobile number"
+                  style={[styles.input, { fontFamily: fonts.regular }]}
+                  placeholder={t('auth.mobileNumberPlaceholder')}
                   placeholderTextColor="rgba(0,0,0,0.4)"
                   keyboardType="phone-pad"
                   value={form.mobileNumber}
@@ -411,7 +549,7 @@ export default function AuthModal({ visible, onClose }) {
                 />
 
                 <LocationField
-                  label="Country"
+                  label={t('auth.countryLabel')}
                   value={form.country}
                   onChangeText={(text) => {
                     setForm((f) => ({ ...f, country: text, countryCode: '', state: '', stateCode: '', city: '' }));
@@ -424,7 +562,7 @@ export default function AuthModal({ visible, onClose }) {
                 />
 
                 <LocationField
-                  label={form.countryCode ? 'State' : 'State (pick a country first)'}
+                  label={form.countryCode ? t('auth.stateLabel') : t('auth.stateLabelNeedsCountry')}
                   value={form.state}
                   onChangeText={(text) => {
                     setForm((f) => ({ ...f, state: text, stateCode: '', city: '' }));
@@ -438,7 +576,7 @@ export default function AuthModal({ visible, onClose }) {
                 />
 
                 <LocationField
-                  label={form.stateCode ? 'City' : 'City (pick a state first)'}
+                  label={form.stateCode ? t('auth.cityLabel') : t('auth.cityLabelNeedsState')}
                   value={form.city}
                   onChangeText={(text) => {
                     setForm((f) => ({ ...f, city: text }));
@@ -462,24 +600,25 @@ export default function AuthModal({ visible, onClose }) {
                 />
 
                 {REQUIRES_SCHOOL.has(form.occupation) && (
-                  <TextInput
-                    style={styles.input}
-                    placeholder="School name"
-                    placeholderTextColor="rgba(0,0,0,0.4)"
-                    value={form.schoolName}
-                    onChangeText={update('schoolName')}
+                  <SchoolPicker
+                    selected={form.schoolId ? { id: form.schoolId, name: form.schoolName, area: form.schoolArea } : null}
+                    onSelect={(school) =>
+                      setForm((f) => ({ ...f, schoolId: school.id, schoolName: school.name, schoolArea: school.area || '' }))
+                    }
+                    onClear={() => setForm((f) => ({ ...f, schoolId: null, schoolArea: '' }))}
                     onFocus={() => {
                       setActiveField(null);
                       setOccupationOpen(false);
                     }}
+                    placeholder={t('auth.schoolNamePlaceholder')}
                   />
                 )}
 
                 {form.occupation === 'student' && (
                   <>
                     <TextInput
-                      style={styles.input}
-                      placeholder="Class"
+                      style={[styles.input, { fontFamily: fonts.regular }]}
+                      placeholder={t('auth.classPlaceholder')}
                       placeholderTextColor="rgba(0,0,0,0.4)"
                       value={form.schoolClass}
                       onChangeText={update('schoolClass')}
@@ -489,8 +628,8 @@ export default function AuthModal({ visible, onClose }) {
                       }}
                     />
                     <TextInput
-                      style={styles.input}
-                      placeholder="Roll number"
+                      style={[styles.input, { fontFamily: fonts.regular }]}
+                      placeholder={t('auth.rollNumberPlaceholder')}
                       placeholderTextColor="rgba(0,0,0,0.4)"
                       value={form.rollNumber}
                       onChangeText={update('rollNumber')}
@@ -505,16 +644,27 @@ export default function AuthModal({ visible, onClose }) {
                 {form.occupation === 'cap_tutor' && (
                   <TutorIdPhotoField photo={form.tutorIdPhoto} onPick={pickTutorIdPhoto} />
                 )}
+
+                <TermsAgreement checked={agreedToTerms} onToggle={() => setAgreedToTerms((v) => !v)} />
               </>
             )}
           </ScrollView>
 
           <View style={styles.footer}>
-            {!!error && <Text style={styles.error}>{error}</Text>}
+            {!!error && <Text style={[styles.error, { fontFamily: fonts.medium }]}>{error}</Text>}
 
-            <Pressable onPress={resetServerUrl} hitSlop={6} style={styles.serverLink}>
-              <Text style={styles.serverLinkText}>Wrong server address? Change it</Text>
-            </Pressable>
+            {mode === 'login' && (
+              <Pressable
+                onPress={handleForgotPassword}
+                hitSlop={6}
+                disabled={sendingResetCode}
+                style={styles.forgotLink}
+              >
+                <Text style={[styles.forgotLinkText, { fontFamily: fonts.medium }]}>
+                  {sendingResetCode ? t('auth.sendingCode') : t('auth.forgotPassword')}
+                </Text>
+              </Pressable>
+            )}
 
             <Pressable style={styles.submitButton} onPress={handleSubmit} disabled={loading}>
               <LinearGradient
@@ -526,7 +676,9 @@ export default function AuthModal({ visible, onClose }) {
                 {loading ? (
                   <ActivityIndicator color="#1c1408" />
                 ) : (
-                  <Text style={styles.submitText}>{mode === 'login' ? 'Log In' : 'Sign Up'}</Text>
+                  <Text style={[styles.submitText, { fontFamily: fonts.bold }]}>
+                    {mode === 'login' ? t('auth.logInButton') : t('auth.signUpButton')}
+                  </Text>
                 )}
               </LinearGradient>
             </Pressable>
@@ -535,7 +687,20 @@ export default function AuthModal({ visible, onClose }) {
           )}
         </GlassSurface>
       </KeyboardAvoidingView>
+
+      <ForgotPasswordModal
+        visible={forgotPasswordVisible}
+        email={forgotPasswordEmail}
+        onClose={() => setForgotPasswordVisible(false)}
+      />
     </Modal>
+
+    <BirthdayCelebrationDialog
+      visible={postSignupStep === 'celebration'}
+      age={celebrationAge}
+      onDone={handleCelebrationDone}
+    />
+    </>
   );
 }
 
@@ -641,24 +806,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: COLORS.textPrimary,
   },
-  passwordWrap: {
-    position: 'relative',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  passwordInput: {
-    marginBottom: 0,
-    paddingRight: 44,
-  },
-  eyeButton: {
-    position: 'absolute',
-    right: 4,
-    top: 0,
-    bottom: 0,
-    width: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   occupationField: {
     marginBottom: 10,
   },
@@ -714,8 +861,49 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: 'rgba(0,0,0,0.45)',
   },
+  agreementRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginTop: 4,
+    marginBottom: 10,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: 'rgba(0,0,0,0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  checkboxChecked: {
+    backgroundColor: COLORS.textAccent,
+    borderColor: COLORS.textAccent,
+  },
+  agreementText: {
+    flex: 1,
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: 'rgba(0,0,0,0.6)',
+  },
+  agreementLink: {
+    color: COLORS.textAccent,
+    textDecorationLine: 'underline',
+  },
   footer: {
     paddingTop: 12,
+  },
+  birthdayWrap: {
+    paddingVertical: 8,
+  },
+  birthdaySubtitle: {
+    fontFamily: FONTS.regular,
+    fontSize: 13,
+    color: 'rgba(0,0,0,0.6)',
+    marginBottom: 18,
   },
   error: {
     fontFamily: FONTS.medium,
@@ -723,11 +911,11 @@ const styles = StyleSheet.create({
     color: '#b91c1c',
     marginBottom: 10,
   },
-  serverLink: {
+  forgotLink: {
     alignSelf: 'center',
     marginBottom: 10,
   },
-  serverLinkText: {
+  forgotLinkText: {
     fontFamily: FONTS.medium,
     fontSize: 12,
     color: 'rgba(0,0,0,0.45)',

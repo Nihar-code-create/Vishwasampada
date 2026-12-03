@@ -1,0 +1,184 @@
+/* Like the book reader, the player keeps a fixed dark surround whatever
+   the page theme is — video is watched against black, not against paper. */
+.videoplayer {
+  position: fixed;
+  inset: 0;
+  z-index: 420;
+  display: flex;
+  flex-direction: column;
+  background: #0c0b0a;
+  color: #f2efe7;
+  animation: videoplayer-in 0.18s ease;
+}
+
+@keyframes videoplayer-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.videoplayer__bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px clamp(14px, 3vw, 28px);
+}
+
+.videoplayer__titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.videoplayer__title {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.videoplayer__subtitle {
+  font-size: 0.78rem;
+  color: rgba(242, 239, 231, 0.6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.videoplayer__close {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f2efe7;
+  font-size: 1rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.videoplayer__close:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.videoplayer__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 16px;
+  padding: 0 clamp(14px, 3vw, 28px) clamp(16px, 3vh, 28px);
+}
+
+.videoplayer__stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.videoplayer__stage video {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #000;
+}
+
+.videoplayer__empty {
+  color: rgba(242, 239, 231, 0.6);
+  font-size: 0.9rem;
+  padding: 24px;
+  text-align: center;
+}
+
+.videoplayer__lessons {
+  flex: 0 0 clamp(220px, 24vw, 300px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.videoplayer__lesson {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font: inherit;
+  font-size: 0.84rem;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.videoplayer__lesson:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.videoplayer__lesson.is-current {
+  background: rgba(217, 119, 87, 0.18);
+  border-color: var(--accent-dim);
+}
+
+.videoplayer__lesson-no {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.72rem;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.videoplayer__lesson-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* On a phone the lesson list goes under the video rather than beside it,
+   where it would leave neither enough room to be useful. */
+@media (max-width: 820px) {
+  .videoplayer__body--course {
+    flex-direction: column;
+  }
+
+  .videoplayer__lessons {
+    flex: 0 0 auto;
+    max-height: 34vh;
+  }
+
+  .videoplayer__stage {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .videoplayer {
+    animation: none;
+  }
+}

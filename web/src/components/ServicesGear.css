@@ -1,0 +1,201 @@
+.services-gear {
+  --gear-motion: cubic-bezier(.2, .8, .25, 1);
+  /* Hovering winds the gear anti-clockwise; releasing transitions the
+     same custom property back to 0deg, which plays as the clockwise
+     return — no second animation needed, and it's interruptible. */
+  --gear-turn: 0deg;
+  --pop-opacity: 0;
+  --pop-scale: .35;
+  --pop-delay: 0ms;
+  position: relative;
+  display: block;
+  flex: none;
+  width: min(100%, 230px);
+  color: var(--grey-100);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.services-gear:is(:hover, :focus-visible, [data-opening]) {
+  --gear-turn: -168deg;
+  --pop-opacity: 1;
+  --pop-scale: 1;
+  /* The teeth start turning first, then the service covers come up out
+     of the gear; on the way back they drop in straight away. */
+  --pop-delay: 170ms;
+}
+
+.services-gear[data-opening] {
+  --gear-turn: -260deg;
+}
+
+/* The covers fan out past the card's own box, so lift the whole card
+   over its shelf neighbours while they're out (same trick as
+   .home__shelf-book). */
+.services-gear:is(:hover, :focus-within, [data-opening]) {
+  z-index: 4;
+}
+
+.services-gear:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+  border-radius: 50%;
+}
+
+.services-gear__stage {
+  position: relative;
+  /* The card is sized in px by the shelf (see Home.jsx), so the label
+     scales off the gear itself rather than the viewport — otherwise it
+     outgrows the hub as the row narrows. */
+  container-type: inline-size;
+  isolation: isolate;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+}
+
+/* ---- the wheel ---------------------------------------------------- */
+
+.services-gear__wheel {
+  position: absolute;
+  inset: 0;
+  /* Shows through the body's inset as a rim that follows the teeth. */
+  background: linear-gradient(170deg, #e4ffa3 0%, #9fd13c 38%, #4d681e 100%);
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, .45)) drop-shadow(0 0 14px rgba(173, 244, 71, .18));
+  transform: rotate(var(--gear-turn));
+  transition: transform .9s var(--gear-motion);
+}
+
+.services-gear__body {
+  position: absolute;
+  inset: 2.4%;
+  background:
+    radial-gradient(circle at 50% 28%, var(--accent-soft), transparent 58%),
+    conic-gradient(from 0deg, rgba(255, 255, 255, .11), rgba(255, 255, 255, 0) 24%, rgba(255, 255, 255, .07) 50%, rgba(255, 255, 255, 0) 76%, rgba(255, 255, 255, .11)),
+    linear-gradient(180deg, #2a2a2e 0%, #121214 100%);
+}
+
+/* ---- the hub, which holds the label and does not turn --------------- */
+
+.services-gear__hub {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 54%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(18, 18, 20, .3) 0%, rgba(8, 8, 10, .94) 100%);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, .1),
+    inset 0 1px 0 rgba(255, 255, 255, .16),
+    0 6px 18px rgba(0, 0, 0, .4);
+}
+
+.services-gear__label {
+  font-size: clamp(.6rem, 10cqi, 1.05rem);
+  font-weight: 600;
+  letter-spacing: -.01em;
+  color: #efffd3;
+}
+
+/* ---- the covers that pop out of the gear ----------------------------
+   They sit behind the wheel (z-index -1) and rest shrunk at the gear's
+   centre, where the opaque body hides them. The popped offsets are
+   tuned so each cover clears the teeth with only its bottom edge still
+   tucked behind them — otherwise the gear would simply cover them. */
+
+.services-gear__previews img {
+  position: absolute;
+  z-index: -1;
+  left: 33%;
+  top: 39.375%;
+  width: 34%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border: 1px solid #e4ffa394;
+  border-radius: 8px;
+  box-shadow: 0 6px 18px #0009;
+  opacity: var(--pop-opacity);
+  transform:
+    translate(calc(var(--slot) * var(--pop-opacity) * 100%), calc(var(--lift) * var(--pop-opacity)))
+    rotate(calc(var(--slot) * var(--pop-opacity) * 12deg))
+    scale(var(--pop-scale));
+  transition:
+    transform .55s var(--gear-motion) calc(var(--pop-delay) + var(--order) * 55ms),
+    opacity .3s ease-out calc(var(--pop-delay) + var(--order) * 55ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .services-gear__wheel,
+  .services-gear__previews img {
+    transition: none;
+  }
+}
+
+/* ---- arrival ------------------------------------------------------
+   The gear is the only thing on the shelf that used to simply be there
+   on first paint, next to a folder that drops, a book that rolls and a
+   clapperboard that fades its slate up. It now does the obvious thing
+   for a gear: fades up while the teeth turn into place. The hub and its
+   label are siblings of the wheel, not children, so the lettering stays
+   upright while the teeth spin behind it.
+
+   `rotate` rather than `transform` on the wheel on purpose — the hover
+   wind-up already owns `transform`, and the two compose instead of one
+   cancelling the other. */
+@media (prefers-reduced-motion: no-preference) {
+  .services-gear:not([data-entered]) {
+    opacity: 0;
+  }
+
+  .services-gear[data-entered] {
+    animation: services-gear-in .5s ease both;
+  }
+
+  .services-gear[data-entered] .services-gear__wheel {
+    animation: services-gear-spin-in .95s var(--gear-motion) both;
+  }
+
+  .services-gear[data-entered] .services-gear__hub {
+    animation: services-gear-hub-in .55s var(--gear-motion) .18s both;
+  }
+
+  @keyframes services-gear-in {
+    from {
+      opacity: 0;
+      translate: 0 14px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+
+  @keyframes services-gear-spin-in {
+    from {
+      rotate: -140deg;
+      scale: 0.82;
+    }
+    to {
+      rotate: 0deg;
+      scale: 1;
+    }
+  }
+
+  @keyframes services-gear-hub-in {
+    from {
+      opacity: 0;
+      scale: 0.7;
+    }
+    to {
+      opacity: 1;
+      scale: 1;
+    }
+  }
+}

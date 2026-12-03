@@ -1,0 +1,247 @@
+.glass-clapperboard {
+  --clapper-spring: cubic-bezier(.2, .85, .35, 1.2);
+  --clapper-ease: cubic-bezier(.2, .8, .2, 1);
+  --arm-angle: 0deg;
+  --preview-rise: 0%;
+  --preview-spread: 0%;
+  --preview-fan: 0deg;
+  --preview-opacity: 0;
+  position: relative;
+  isolation: isolate;
+  display: block;
+  flex: none;
+  color: #efffd3;
+  border-radius: 16px;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.glass-clapperboard:hover,
+.glass-clapperboard:focus-visible {
+  --arm-angle: -12deg;
+  --preview-rise: -58%;
+  --preview-spread: 27%;
+  --preview-fan: 8deg;
+  --preview-opacity: 1;
+  z-index: 2;
+}
+
+.glass-clapperboard[data-open] {
+  --arm-angle: -22deg;
+  --preview-rise: -95%;
+  --preview-spread: 54%;
+  --preview-fan: 13deg;
+  --preview-opacity: 1;
+  z-index: 3;
+}
+
+.glass-clapperboard:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
+}
+
+.glass-clapperboard__previews,
+.glass-clapperboard__slate,
+.glass-clapperboard__arm {
+  position: absolute;
+  inset-inline: 0;
+  pointer-events: none;
+}
+
+.glass-clapperboard__previews {
+  inset-block: 28% 0;
+}
+
+.glass-clapperboard__preview {
+  position: absolute;
+  top: 6%;
+  left: 23%;
+  width: 54%;
+  aspect-ratio: 16 / 10;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid rgba(219, 255, 147, .65);
+  background: linear-gradient(145deg, #354b15, #121b08);
+  box-shadow: 0 6px 18px #0009;
+  opacity: var(--preview-opacity);
+  transform: translate(calc(var(--slot) * var(--preview-spread)), var(--preview-rise))
+    rotate(calc(var(--slot) * var(--preview-fan)));
+  transition: transform .5s var(--clapper-spring) calc(var(--preview-index) * 20ms), opacity .2s ease;
+}
+
+.glass-clapperboard__preview img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.glass-clapperboard__play {
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #101a08bd;
+}
+
+.glass-clapperboard__play::after {
+  content: '';
+  width: 38%;
+  height: 44%;
+  background: #efffd3;
+  clip-path: polygon(10% 0, 100% 50%, 10% 100%);
+}
+
+/* The board is the same sheet of glass as GlassFolder's front panel and
+   GlassBook's cover (.gf-front/.gb-cover): same blur and saturation, same
+   dark tint ramp, same hairline rim — no liquid-glass distortion, which
+   neither of its shelf-mates uses. */
+.glass-clapperboard__slate {
+  inset-block: 19% 0;
+  overflow: hidden;
+  border-radius: 0 0 16px 16px;
+  background: linear-gradient(180deg, rgba(18, 18, 20, .18) 0%, rgba(14, 14, 16, .62) 46%, rgba(8, 8, 10, .94) 100%);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 8px 24px rgba(0, 0, 0, .22);
+}
+
+/* The folder's and book's specular bloom, parked at the neutral position
+   their pointer-tracking vars resolve to when the pointer is away. */
+.glass-clapperboard__spec {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(260px 200px at 50% 30%, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0) 70%);
+  mix-blend-mode: screen;
+  opacity: .16;
+  pointer-events: none;
+}
+
+.glass-clapperboard__strip {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 23%;
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .16) 0 12%, rgba(0, 0, 0, .24) 12% 24%);
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.glass-clapperboard__label {
+  position: absolute;
+  left: 7%;
+  bottom: 8%;
+  max-width: 86%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 9px;
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .06);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--grey-100);
+}
+
+.glass-clapperboard__title {
+  font-size: clamp(.75rem, 2vw, 1rem);
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -.012em;
+}
+
+.glass-clapperboard__count {
+  color: rgba(245, 245, 247, .68);
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: clamp(.5625rem, 1.4vw, .75rem);
+  letter-spacing: .03em;
+}
+
+/* The clapper wears GlassFolder's / GlassBook's back-panel material: the
+   same dark base gradient, the same clayRough artwork (painted at the
+   whole card's size and clipped to this band, so the grain matches), the
+   same top sheen and the same hairline rim. */
+.glass-clapperboard__arm {
+  z-index: 1;
+  top: 0;
+  height: 20%;
+  overflow: hidden;
+  background: linear-gradient(180deg, #2a2a2e 0%, #121214 100%);
+  border-radius: 8px 8px 2px 2px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
+  transform-origin: 5% 85%;
+  transform: rotate(var(--arm-angle));
+  transition: transform .45s var(--clapper-spring);
+}
+
+.glass-clapperboard__arm-sheen {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, 0) 22%),
+    radial-gradient(120% 80% at 80% 0%, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 60%);
+  pointer-events: none;
+}
+
+.glass-clapperboard__art {
+  position: absolute;
+  left: -12px;
+  top: -12px;
+  display: block;
+  max-width: none;
+  object-fit: cover;
+  opacity: 0;
+  filter: blur(14px) saturate(.6);
+  transition: opacity 1.2s var(--clapper-ease), filter 1.2s var(--clapper-ease);
+}
+
+.glass-clapperboard__art[data-ready] {
+  opacity: 1;
+  filter: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .glass-clapperboard:not([data-entered]):not(:focus-visible) {
+    opacity: 0;
+  }
+
+  .glass-clapperboard[data-entered] {
+    animation: clapper-fade-in .45s ease both;
+  }
+
+  .glass-clapperboard[data-entered]:not([data-open]) .glass-clapperboard__preview {
+    animation: clapper-load-preview .72s var(--clapper-spring) calc(.14s + var(--preview-index) * 90ms);
+  }
+
+  .glass-clapperboard[data-entered] .glass-clapperboard__slate {
+    animation: clapper-load-slate .55s ease .42s both;
+  }
+
+  @keyframes clapper-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes clapper-load-preview {
+    from { translate: calc(var(--slot) * 35%) -155%; opacity: 0; }
+    25% { opacity: 1; }
+    74% { opacity: 1; }
+    to { translate: 0 0; opacity: var(--preview-opacity); }
+  }
+
+  @keyframes clapper-load-slate {
+    from { translate: 0 20%; opacity: 0; }
+    to { translate: 0 0; opacity: 1; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-clapperboard__arm,
+  .glass-clapperboard__preview {
+    transition: none;
+  }
+}

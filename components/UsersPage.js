@@ -8,8 +8,10 @@ import UserDetailDialog from './UserDetailDialog';
 import { COLORS, FONTS } from '../constants/theme';
 import { roleInfo } from '../constants/roles';
 import { fetchAdminUsers } from '../lib/adminUsers';
+import { useAuth } from '../contexts/AuthContext';
 
 export default function UsersPage() {
+  const { isAdmin } = useAuth();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -34,12 +36,15 @@ export default function UsersPage() {
     const q = search.trim().toLowerCase();
     if (!q) return users;
     return users.filter(
-      (u) => (u.full_name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q)
+      (u) =>
+        (u.full_name || '').toLowerCase().includes(q) ||
+        (u.email || '').toLowerCase().includes(q) ||
+        (u.username || '').toLowerCase().includes(q)
     );
   }, [users, search]);
 
-  const handleApplied = (id, role) => {
-    setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, role } : u)));
+  const handleApplied = (id, updates) => {
+    setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, ...updates } : u)));
   };
 
   const handleDeleted = (id) => {
@@ -61,12 +66,14 @@ export default function UsersPage() {
           />
         </View>
 
-        <Pressable onPress={() => setSummaryOpen(true)} style={styles.summaryButtonWrap}>
-          <GlassSurface radius={12} intensity={40} contentStyle={styles.summaryButton}>
-            <Ionicons name="stats-chart-outline" size={16} color={COLORS.textPrimary} />
-            <Text style={styles.summaryButtonText}>Summary</Text>
-          </GlassSurface>
-        </Pressable>
+        {isAdmin && (
+          <Pressable onPress={() => setSummaryOpen(true)} style={styles.summaryButtonWrap}>
+            <GlassSurface radius={12} intensity={40} contentStyle={styles.summaryButton}>
+              <Ionicons name="stats-chart-outline" size={16} color={COLORS.textPrimary} />
+              <Text style={styles.summaryButtonText}>Summary</Text>
+            </GlassSurface>
+          </Pressable>
+        )}
       </View>
 
       {loading && <ActivityIndicator style={styles.loading} />}
@@ -81,6 +88,12 @@ export default function UsersPage() {
         <View style={styles.list}>
           {filteredUsers.map((u) => {
             const role = roleInfo(u.role);
+            const isSuspended = u.suspended_until && new Date(u.suspended_until) > new Date();
+            const status = u.blocked
+              ? { label: 'Blocked', color: '#b91c1c' }
+              : isSuspended
+                ? { label: 'Suspended', color: '#b45309' }
+                : null;
             return (
               <Pressable key={u.id} onPress={() => setSelectedUser(u)}>
                 <GlassSurface radius={16} intensity={40} contentStyle={styles.card}>
@@ -89,10 +102,34 @@ export default function UsersPage() {
                     <Text style={styles.cardName} numberOfLines={1}>
                       {u.full_name || 'Unnamed user'}
                     </Text>
-                    <Text style={styles.cardEmail} numberOfLines={1}>
-                      {u.email}
-                    </Text>
+                    {/* Email is mod-only — the backend only sends it to mods
+                        in the first place (see listAdminUsers), so every
+                        other role browsing this list identifies people by
+                        username instead. */}
+                    {isAdmin ? (
+                      <>
+                        <Text style={styles.cardEmail} numberOfLines={1}>
+                          {u.email}
+                        </Text>
+                        {!!u.username && (
+                          <Text style={styles.cardUsername} numberOfLines={1}>
+                            @{u.username}
+                          </Text>
+                        )}
+                      </>
+                    ) : (
+                      !!u.username && (
+                        <Text style={styles.cardEmail} numberOfLines={1}>
+                          @{u.username}
+                        </Text>
+                      )
+                    )}
                   </View>
+                  {!!status && (
+                    <View style={[styles.roleBadge, { backgroundColor: `${status.color}22` }]}>
+                      <Text style={[styles.roleBadgeText, { color: status.color }]}>{status.label}</Text>
+                    </View>
+                  )}
                   <View style={[styles.roleBadge, { backgroundColor: `${role.color}22` }]}>
                     <Text style={[styles.roleBadgeText, { color: role.color }]}>{role.label}</Text>
                   </View>
@@ -108,6 +145,7 @@ export default function UsersPage() {
       <UserDetailDialog
         visible={!!selectedUser}
         user={selectedUser}
+        isAdmin={isAdmin}
         onClose={() => setSelectedUser(null)}
         onApplied={handleApplied}
         onDeleted={handleDeleted}
@@ -195,6 +233,12 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 12,
     color: 'rgba(0,0,0,0.5)',
+    marginTop: 2,
+  },
+  cardUsername: {
+    fontFamily: FONTS.medium,
+    fontSize: 11,
+    color: COLORS.textAccent,
     marginTop: 2,
   },
   roleBadge: {

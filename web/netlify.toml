@@ -1,0 +1,64 @@
+# Netlify configuration for this folder.
+#
+# Three ways to deploy, all of which read this file:
+#   - CLI from this folder:  npm run build && netlify deploy --prod --dir dist
+#   - Drag-and-drop:         upload the built dist/ (or the zip of it)
+#   - Git integration:       set the site's **base directory to `web`**, and
+#     Netlify picks this file up from there. That one console setting is
+#     the only thing it needs; everything else is below.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  # Pinned so a Netlify image upgrade can't silently change the build.
+  NODE_VERSION = "22"
+  # Vite inlines this at build time, and .env is gitignored — so without
+  # it here a Git-based build would ship a bundle whose every API call
+  # throws "VITE_API_BASE_URL is not set". It is not a secret: it ends up
+  # in the JavaScript either way, and the API is gated by Cognito JWTs,
+  # not by the URL being hard to find. Override it per-context in the
+  # Netlify UI if a staging API is ever needed.
+  VITE_API_BASE_URL = "https://snbfrvqri5.execute-api.eu-north-1.amazonaws.com"
+
+# Deliberately no [build.processing]: it is Netlify's legacy post-
+# processor, and Vite has already bundled, minified and hashed
+# everything by the time Netlify sees it. Letting it re-minify hashed
+# assets buys nothing and risks mangling them, and its pretty_urls
+# rewrites fight the SPA fallback in public/_redirects.
+
+# Routing lives in public/_redirects (copied into dist/ by Vite), which
+# holds the /v|/g|/b deep-link shim and the SPA fallback that has to stay
+# last. Keeping it in one place avoids two sources of truth.
+
+# Netlify serves everything through its own global CDN already; these
+# headers just make sure hashed build assets (filenames like
+# index-<hash>.js) are cached by browsers/intermediate caches for as long
+# as possible, since a new deploy always ships a new filename anyway, while
+# index.html itself (same URL every deploy) is never cached stale.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# pdf.js's cMaps and standard fonts, fetched on demand by the book
+# reader. Unlike /assets/* these filenames are not content-hashed, so
+# they get a long-but-revalidated cache rather than an immutable one:
+# bumping pdfjs-dist has to be able to replace them.
+[[headers]]
+  for = "/pdfjs/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800, stale-while-revalidate=86400"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"

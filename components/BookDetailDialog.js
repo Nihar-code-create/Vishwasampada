@@ -14,6 +14,7 @@ import GlassSurface from './GlassSurface';
 import FadingCoverImage from './FadingCoverImage';
 import ConfirmDialog from './ConfirmDialog';
 import { COLORS, FONTS } from '../constants/theme';
+import { shareBook } from '../lib/share';
 
 function formatDate(value) {
   if (!value) return '—';
@@ -26,10 +27,13 @@ export default function BookDetailDialog({
   book,
   isAdmin,
   opening,
+  downloading,
   deleting,
   onClose,
   onRead,
   onBuy,
+  onDownload,
+  onBuyDownload,
   onEdit,
   onDelete,
 }) {
@@ -38,6 +42,7 @@ export default function BookDetailDialog({
   if (!book) return null;
 
   const canRead = book.isFree || book.hasAccess;
+  const canDownload = book.downloadPrice != null || (book.freeForMod && book.hasDownloadAccess);
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
@@ -55,16 +60,21 @@ export default function BookDetailDialog({
             <Ionicons name="close" size={20} color={COLORS.textPrimary} />
           </Pressable>
 
-          {isAdmin && (
-            <View style={styles.adminActions}>
-              <Pressable style={styles.adminActionButton} onPress={() => onEdit(book)} hitSlop={8}>
-                <Ionicons name="pencil-outline" size={16} color="rgba(0,0,0,0.6)" />
-              </Pressable>
-              <Pressable style={styles.adminActionButton} onPress={() => setConfirmDeleteOpen(true)} hitSlop={8}>
-                <Ionicons name="trash-outline" size={16} color="#b91c1c" />
-              </Pressable>
-            </View>
-          )}
+          <View style={styles.adminActions}>
+            <Pressable style={styles.adminActionButton} onPress={() => shareBook(book)} hitSlop={8}>
+              <Ionicons name="share-social-outline" size={16} color="rgba(0,0,0,0.6)" />
+            </Pressable>
+            {isAdmin && (
+              <>
+                <Pressable style={styles.adminActionButton} onPress={() => onEdit(book)} hitSlop={8}>
+                  <Ionicons name="pencil-outline" size={16} color="rgba(0,0,0,0.6)" />
+                </Pressable>
+                <Pressable style={styles.adminActionButton} onPress={() => setConfirmDeleteOpen(true)} hitSlop={8}>
+                  <Ionicons name="trash-outline" size={16} color="#b91c1c" />
+                </Pressable>
+              </>
+            )}
+          </View>
 
           <ScrollView
             style={{ maxHeight: Math.round(windowHeight * 0.6) }}
@@ -75,10 +85,14 @@ export default function BookDetailDialog({
             <Text style={styles.title}>{book.title}</Text>
             <Text style={styles.language}>{book.language}</Text>
 
-            <View style={[styles.badge, book.isFree ? styles.badgeFree : styles.badgePaid]}>
-              {!book.isFree && book.hasAccess ? (
+            <View style={[styles.badge, book.isFree || book.freeForMod ? styles.badgeFree : styles.badgePaid]}>
+              {book.freeForMod ? <Text style={styles.badgeText}>Free</Text> : !book.isFree && book.hasAccess ? (
                 <Text style={styles.badgeText}>
                   <Text style={styles.badgeStrike}>₹{book.price}</Text> Paid
+                </Text>
+              ) : !book.isFree && book.giftPrice != null ? (
+                <Text style={styles.badgeText}>
+                  <Text style={styles.badgeStrike}>₹{book.price}</Text> ₹{book.giftPrice}
                 </Text>
               ) : (
                 <Text style={styles.badgeText}>{book.isFree ? 'Free' : `₹${book.price}`}</Text>
@@ -102,9 +116,27 @@ export default function BookDetailDialog({
               {opening ? (
                 <ActivityIndicator size="small" color="#1c1408" />
               ) : (
-                <Text style={styles.actionButtonText}>{canRead ? 'Read' : `Buy for ₹${book.price}`}</Text>
+                <Text style={styles.actionButtonText}>
+                  {canRead ? 'Read' : `Buy for ₹${book.giftPrice ?? book.price}`}
+                </Text>
               )}
             </Pressable>
+
+            {canDownload && (
+              <Pressable
+                style={styles.downloadButton}
+                onPress={() => (book.hasDownloadAccess ? onDownload(book) : onBuyDownload(book))}
+                disabled={downloading}
+              >
+                {downloading ? (
+                  <ActivityIndicator size="small" color={COLORS.textPrimary} />
+                ) : (
+                  <Text style={styles.downloadButtonText}>
+                    {book.hasDownloadAccess ? 'Download' : `Download for ₹${book.giftDownloadPrice ?? book.downloadPrice}`}
+                  </Text>
+                )}
+              </Pressable>
+            )}
           </ScrollView>
         </GlassSurface>
       </View>
@@ -256,5 +288,19 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 15,
     color: '#1c1408',
+  },
+  downloadButton: {
+    marginTop: 10,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: 'rgba(0,0,0,0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  downloadButtonText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 14,
+    color: COLORS.textPrimary,
   },
 });

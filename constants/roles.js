@@ -4,7 +4,7 @@ export const ROLES = [
   { key: 'mod', label: 'Mod', color: '#d4af37' },
   { key: 'teacher', label: 'Teacher', color: '#2563eb' },
   { key: 'student', label: 'Student', color: '#16a34a' },
-  { key: 'cap_tutor', label: 'CAP Tutor', color: '#9333ea' },
+  { key: 'cap_tutor', label: 'CAP Educator', color: '#9333ea' },
 ];
 
 export function normalizeRole(role) {

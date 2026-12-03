@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -20,16 +20,16 @@ import ConfirmDialog from './ConfirmDialog';
 import CircularProgress from './CircularProgress';
 import { COLORS, FONTS } from '../constants/theme';
 import { BOOK_LANGUAGES } from '../constants/languages';
-import { createBook, presignAndUploadFile } from '../lib/books';
-
-const MAX_PDF_BYTES = 25 * 1024 * 1024;
+import { createBook, fetchBookCategories, presignAndUploadFile } from '../lib/books';
 
 const EMPTY_FORM = {
   title: '',
   description: '',
   language: '',
+  category: '',
   isFree: true,
   price: '',
+  downloadPrice: '',
 };
 
 async function pickPdf() {
@@ -47,10 +47,9 @@ async function pickPdf() {
   if (result.canceled || !result.assets?.[0]) return { asset: null, error: null };
 
   const picked = result.assets[0];
-  if (picked.size && picked.size > MAX_PDF_BYTES) {
-    return { error: new Error('That PDF is too large — please choose one under 25 MB.') };
-  }
-
+  // No size cap — mods upload straight to S3 via a presigned PUT
+  // (presignAndUploadFile), which never passes through Lambda, so there's
+  // no payload-size ceiling to enforce here either.
   return { asset: { uri: picked.uri, name: picked.name, size: picked.size }, error: null };
 }
 
@@ -83,6 +82,12 @@ async function pickCover() {
 export default function BookUploadDialog({ visible, onClose, onUploaded }) {
   const { height: windowHeight } = useWindowDimensions();
   const [form, setForm] = useState(EMPTY_FORM);
+  const [categories, setCategories] = useState([]);
+  const [categoryOpen, setCategoryOpen] = useState(false);
+
+  useEffect(() => {
+    fetchBookCategories().then(({ categories: list }) => setCategories(list));
+  }, []);
 
   const [pdfAsset, setPdfAsset] = useState(null);
   const [pdfKey, setPdfKey] = useState(null);
@@ -112,6 +117,7 @@ export default function BookUploadDialog({ visible, onClose, onUploaded }) {
     setCoverKey(null);
     setCoverProgress(null);
     setLanguageOpen(false);
+    setCategoryOpen(false);
     setError('');
   };
 
@@ -201,6 +207,14 @@ export default function BookUploadDialog({ visible, onClose, onUploaded }) {
         return;
       }
     }
+    let downloadPrice = null;
+    if (form.downloadPrice.trim()) {
+      downloadPrice = Number(form.downloadPrice);
+      if (!Number.isFinite(downloadPrice) || downloadPrice <= 0) {
+        setError('Enter a valid download price, or leave it blank.');
+        return;
+      }
+    }
     if (pdfProgress !== null || coverProgress !== null) {
       setError('Please wait for the upload to finish.');
       return;
@@ -219,8 +233,10 @@ export default function BookUploadDialog({ visible, onClose, onUploaded }) {
       title,
       description: form.description.trim(),
       language: form.language,
+      category: form.category.trim(),
       isFree: form.isFree,
       price,
+      downloadPrice,
       s3Key: pdfKey,
       coverKey,
     });
@@ -270,7 +286,7 @@ export default function BookUploadDialog({ visible, onClose, onUploaded }) {
               placeholderTextColor="rgba(0,0,0,0.4)"
               value={form.title}
               onChangeText={update('title')}
-              onFocus={() => setLanguageOpen(false)}
+              onFocus={() => { setLanguageOpen(false); setCategoryOpen(false); }}
             />
 
             <TextInput
@@ -280,7 +296,7 @@ export default function BookUploadDialog({ visible, onClose, onUploaded }) {
               multiline
               value={form.description}
               onChangeText={update('description')}
-              onFocus={() => setLanguageOpen(false)}
+              onFocus={() => { setLanguageOpen(false); setCategoryOpen(false); }}
             />
 
             <View style={styles.languageField}>
@@ -307,6 +323,43 @@ export default function BookUploadDialog({ visible, onClose, onUploaded }) {
                         <Text style={styles.suggestionText}>{lang}</Text>
                       </Pressable>
                     ))}
+                  </ScrollView>
+                </View>
+              )}
+            </View>
+
+            <View style={styles.languageField}>
+              <TextInput
+                style={styles.input}
+                placeholder="Category (e.g. Educational, Motivational, Story)"
+                placeholderTextColor="rgba(0,0,0,0.4)"
+                value={form.category}
+                onChangeText={(text) => {
+                  update('category')(text);
+                  setCategoryOpen(true);
+                }}
+                onFocus={() => {
+                  setLanguageOpen(false);
+                  setCategoryOpen(true);
+                }}
+              />
+              {categoryOpen && categories.length > 0 && (
+                <View style={styles.suggestions}>
+                  <ScrollView style={styles.languageList} keyboardShouldPersistTaps="handled">
+                    {categories
+                      .filter((c) => c.toLowerCase().includes(form.category.trim().toLowerCase()))
+                      .map((c) => (
+                        <Pressable
+                          key={c}
+                          style={styles.suggestionRow}
+                          onPress={() => {
+                            update('category')(c);
+                            setCategoryOpen(false);
+                          }}
+                        >
+                          <Text style={styles.suggestionText}>{c}</Text>
+                        </Pressable>
+                      ))}
                   </ScrollView>
                 </View>
               )}
@@ -341,9 +394,19 @@ export default function BookUploadDialog({ visible, onClose, onUploaded }) {
                 keyboardType="decimal-pad"
                 value={form.price}
                 onChangeText={update('price')}
-                onFocus={() => setLanguageOpen(false)}
+                onFocus={() => { setLanguageOpen(false); setCategoryOpen(false); }}
               />
             )}
+
+            <TextInput
+              style={styles.input}
+              placeholder="Download price (₹) — leave blank to not allow downloads"
+              placeholderTextColor="rgba(0,0,0,0.4)"
+              keyboardType="decimal-pad"
+              value={form.downloadPrice}
+              onChangeText={update('downloadPrice')}
+              onFocus={() => { setLanguageOpen(false); setCategoryOpen(false); }}
+            />
 
             <Pressable style={styles.pdfPicker} onPress={handlePickPdf} disabled={pickingPdf || pdfProgress !== null}>
               {pdfProgress !== null ? (
@@ -356,7 +419,7 @@ export default function BookUploadDialog({ visible, onClose, onUploaded }) {
                 <Ionicons name="document-outline" size={18} color="rgba(0,0,0,0.6)" />
               )}
               <Text style={styles.pdfPickerText} numberOfLines={1}>
-                {pdfAsset ? pdfAsset.name : 'Choose PDF (max 25 MB)'}
+                {pdfAsset ? pdfAsset.name : 'Choose PDF'}
               </Text>
             </Pressable>
 

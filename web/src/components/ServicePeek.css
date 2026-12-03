@@ -1,0 +1,110 @@
+/* Full-viewport, click-through stage for the service mascots. overflow
+   hidden is what actually produces the "lower part is behind the screen"
+   look: the images are anchored to the floor and then pushed down past
+   it, and this clips them at the viewport edge (and stops the parked,
+   off-screen copies from growing the page's scroll width). */
+.service-peek {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  /* Above page content, below the sticky header (50) and the modals (400). */
+  z-index: 30;
+}
+
+.service-peek__img {
+  position: absolute;
+  bottom: 0;
+  width: auto;
+  height: auto;
+  /* Sized by the art's own aspect ratio rather than object-fit inside a
+     fixed box, so the slide-in percentages below are percentages of the
+     visible drawing and every mascot hangs off the edge by the same
+     amount. The taller height cap keeps the portrait-shaped ones
+     (teacher.png is 413x1000) from being squeezed to a sliver. */
+  max-width: clamp(140px, 18vw, 250px);
+  max-height: clamp(190px, 25vw, 360px);
+  filter: drop-shadow(0 16px 30px rgba(0, 0, 0, 0.5));
+  /* Exit: a touch quicker than the entrance, and both sides leave
+     together (the entrance stagger below is not mirrored here). */
+  transition: transform 420ms cubic-bezier(0.4, 0, 0.6, 1);
+  will-change: transform;
+}
+
+/* --sink is how much of each mascot stays tucked below the viewport
+   floor; --out parks it fully off its edge; --in is how much still hangs
+   off that edge once it has peeked in. */
+.service-peek__pair {
+  --sink: 30%;
+  --out: 100%;
+  --in: 16%;
+}
+
+.service-peek__img--left {
+  left: 0;
+  transform: translate(calc(-1 * var(--out)), var(--sink));
+}
+
+/* scaleX(-1) is last in the list so it mirrors the image about its own
+   centre after the move, leaving the translate above readable as a plain
+   "slide in from the right edge". */
+.service-peek__img--right {
+  right: 0;
+  transform: translate(var(--out), var(--sink)) scaleX(-1);
+}
+
+.service-peek__pair[data-active] .service-peek__img {
+  transition-duration: 620ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.service-peek__pair[data-active] .service-peek__img--left {
+  transform: translate(calc(-1 * var(--in)), var(--sink));
+}
+
+.service-peek__pair[data-active] .service-peek__img--right {
+  /* Trails the left side slightly so the two edges don't arrive in
+     lockstep — reads as a peek rather than a pair of sliding doors. */
+  transition-delay: 80ms;
+  transform: translate(var(--in), var(--sink)) scaleX(-1);
+}
+
+/* parenting.png is a flat black silhouette, which all but disappears
+   against this page's near-black background. Inverting it to white keeps
+   the artwork but puts it in the site's light-on-dark register; the alpha
+   channel is untouched, so the cut-out shape still reads. */
+.service-peek__pair[data-tone='invert'] .service-peek__img {
+  filter: invert(1) drop-shadow(0 16px 30px rgba(0, 0, 0, 0.5));
+}
+
+/* Touch screens have no hover to drive this, and a mascot parked over the
+   content after a tap would just be in the way. */
+@media (hover: none) {
+  .service-peek {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .service-peek__img {
+    opacity: 0;
+    transition: opacity 200ms ease;
+    transition-delay: 0s;
+  }
+
+  .service-peek__img--left,
+  .service-peek__pair[data-active] .service-peek__img--left {
+    transform: translate(calc(-1 * var(--in)), var(--sink));
+  }
+
+  .service-peek__img--right,
+  .service-peek__pair[data-active] .service-peek__img--right {
+    transform: translate(var(--in), var(--sink)) scaleX(-1);
+  }
+
+  .service-peek__pair[data-active] .service-peek__img {
+    opacity: 1;
+    transition: opacity 200ms ease;
+    transition-delay: 0s;
+  }
+}

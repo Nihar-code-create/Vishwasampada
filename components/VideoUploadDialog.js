@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -20,12 +20,13 @@ import ConfirmDialog from './ConfirmDialog';
 import CircularProgress from './CircularProgress';
 import { COLORS, FONTS } from '../constants/theme';
 import { BOOK_LANGUAGES } from '../constants/languages';
-import { createVideo, presignAndUploadVideoFile } from '../lib/videos';
+import { createVideo, fetchVideoCategories, presignAndUploadVideoFile } from '../lib/videos';
 
 const EMPTY_FORM = {
   title: '',
   description: '',
   language: '',
+  category: '',
   isFree: true,
   price: '',
 };
@@ -100,6 +101,12 @@ export default function VideoUploadDialog({ visible, onClose, onUploaded }) {
   const [modeOpen, setModeOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [languageOpen, setLanguageOpen] = useState(false);
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [categories, setCategories] = useState([]);
+
+  useEffect(() => {
+    fetchVideoCategories().then(({ categories: list }) => setCategories(list));
+  }, []);
 
   const [coverAsset, setCoverAsset] = useState(null);
   const [coverKey, setCoverKey] = useState(null);
@@ -127,6 +134,7 @@ export default function VideoUploadDialog({ visible, onClose, onUploaded }) {
     setModeOpen(false);
     setForm(EMPTY_FORM);
     setLanguageOpen(false);
+    setCategoryOpen(false);
     setCoverAsset(null);
     setCoverKey(null);
     setCoverProgress(null);
@@ -372,6 +380,7 @@ export default function VideoUploadDialog({ visible, onClose, onUploaded }) {
       title,
       description: form.description.trim(),
       language: form.language,
+      category: form.category.trim(),
       isFree: form.isFree,
       price,
       kind: mode,
@@ -424,6 +433,7 @@ export default function VideoUploadDialog({ visible, onClose, onUploaded }) {
                 onPress={() => {
                   setModeOpen((v) => !v);
                   setLanguageOpen(false);
+                  setCategoryOpen(false);
                 }}
               >
                 <View style={styles.languageRow}>
@@ -454,6 +464,7 @@ export default function VideoUploadDialog({ visible, onClose, onUploaded }) {
                   onChangeText={update('title')}
                   onFocus={() => {
                     setLanguageOpen(false);
+                  setCategoryOpen(false);
                     setModeOpen(false);
                   }}
                 />
@@ -467,6 +478,7 @@ export default function VideoUploadDialog({ visible, onClose, onUploaded }) {
                   onChangeText={update('description')}
                   onFocus={() => {
                     setLanguageOpen(false);
+                  setCategoryOpen(false);
                     setModeOpen(false);
                   }}
                 />
@@ -477,6 +489,7 @@ export default function VideoUploadDialog({ visible, onClose, onUploaded }) {
                     onPress={() => {
                       setLanguageOpen((v) => !v);
                       setModeOpen(false);
+                      setCategoryOpen(false);
                     }}
                   >
                     <View style={styles.languageRow}>
@@ -496,11 +509,51 @@ export default function VideoUploadDialog({ visible, onClose, onUploaded }) {
                             onPress={() => {
                               update('language')(lang);
                               setLanguageOpen(false);
+                  setCategoryOpen(false);
                             }}
                           >
                             <Text style={styles.suggestionText}>{lang}</Text>
                           </Pressable>
                         ))}
+                      </ScrollView>
+                    </View>
+                  )}
+                </View>
+
+                <View style={styles.languageField}>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Category (e.g. Educational, Motivational, Story)"
+                    placeholderTextColor="rgba(0,0,0,0.4)"
+                    value={form.category}
+                    onChangeText={(text) => {
+                      update('category')(text);
+                      setCategoryOpen(true);
+                    }}
+                    onFocus={() => {
+                      setLanguageOpen(false);
+                  setCategoryOpen(false);
+                      setModeOpen(false);
+                      setCategoryOpen(true);
+                    }}
+                  />
+                  {categoryOpen && categories.length > 0 && (
+                    <View style={styles.suggestions}>
+                      <ScrollView style={styles.languageList} keyboardShouldPersistTaps="handled">
+                        {categories
+                          .filter((c) => c.toLowerCase().includes(form.category.trim().toLowerCase()))
+                          .map((c) => (
+                            <Pressable
+                              key={c}
+                              style={styles.suggestionRow}
+                              onPress={() => {
+                                update('category')(c);
+                                setCategoryOpen(false);
+                              }}
+                            >
+                              <Text style={styles.suggestionText}>{c}</Text>
+                            </Pressable>
+                          ))}
                       </ScrollView>
                     </View>
                   )}
@@ -512,6 +565,7 @@ export default function VideoUploadDialog({ visible, onClose, onUploaded }) {
                     onPress={() => {
                       setForm((f) => ({ ...f, isFree: true }));
                       setLanguageOpen(false);
+                  setCategoryOpen(false);
                       setModeOpen(false);
                     }}
                   >
@@ -522,6 +576,7 @@ export default function VideoUploadDialog({ visible, onClose, onUploaded }) {
                     onPress={() => {
                       setForm((f) => ({ ...f, isFree: false }));
                       setLanguageOpen(false);
+                  setCategoryOpen(false);
                       setModeOpen(false);
                     }}
                   >
@@ -539,6 +594,7 @@ export default function VideoUploadDialog({ visible, onClose, onUploaded }) {
                     onChangeText={update('price')}
                     onFocus={() => {
                       setLanguageOpen(false);
+                  setCategoryOpen(false);
                       setModeOpen(false);
                     }}
                   />

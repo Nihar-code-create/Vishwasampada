@@ -24,7 +24,7 @@ const BAR_HEIGHT = 66;
 const RADIUS = 26;
 // Sits fully inside the bar at rest, vertically centered — not poking
 // above the top edge at all.
-const BALL_SIZE = 54;
+const BALL_SIZE = 48;
 const BALL_REST_TOP = Math.round((BAR_HEIGHT - BALL_SIZE) / 2);
 const JUMP_HEIGHT = 22;
 const BALL_MOVE_MS = 400;

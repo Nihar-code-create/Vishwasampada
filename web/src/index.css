@@ -1,0 +1,467 @@
+/* =====================================================================
+   Design tokens — warm paper-and-ink with a single clay accent, on
+   liquid-glass surfaces. Kept as CSS variables (not a CSS-in-JS theme
+   object) so nothing pays a runtime cost for theming and every component
+   can just use var(--x).
+
+   One set, dark ("ink"), always. The site had a paper/ink pair chosen by
+   OS preference or a toggle; that was removed in favour of a single fixed
+   scheme, so there is no data-theme attribute, no media query and no
+   pre-paint script deciding anything any more.
+
+   There is deliberately no coloured bloom anywhere in this file: depth
+   comes from neutral shadow, so surfaces read as lit objects rather than
+   as light sources.
+   ===================================================================== */
+:root {
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 26px;
+  --radius-pill: 999px;
+
+  --container: 1180px;
+  --header-h: 72px;
+
+  /* Newsreader: open and editorial. Swapping this one line changes every
+     heading on the site. */
+  --font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
+  font-family: 'Manrope', 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+/* ---- dark · ink (the only set) ---- */
+:root {
+  color-scheme: dark;
+
+  --bg: #1a1917;
+  --bg-elevated: #211f1d;
+  --bg-elevated-2: #2a2724;
+
+  /* 100 is primary text, 800 is the most subtle surface. */
+  --grey-100: #f2efe7;
+  --grey-300: #cfcac0;
+  --grey-500: #9b978e;
+  --grey-700: #4a4741;
+  --grey-800: #312e2a;
+
+  --accent: #d97757;
+  --accent-strong: #e79070;
+  --accent-dim: #a85538;
+  --accent-soft: rgba(217, 119, 87, 0.18);
+  /* Text placed on top of an --accent fill. */
+  --accent-on: #1a1917;
+
+  --glass-bg: rgba(255, 255, 255, 0.05);
+  --glass-bg-strong: rgba(255, 255, 255, 0.09);
+  --glass-border: rgba(255, 255, 255, 0.11);
+  --glass-highlight: rgba(255, 255, 255, 0.16);
+
+  --shadow-soft: 0 24px 60px -24px rgba(0, 0, 0, 0.75);
+  --shadow-raise: 0 8px 20px -8px rgba(0, 0, 0, 0.6);
+
+  /* Surfaces that must stay legible rather than let the page show
+     through: the header bar, the mobile drawer, a modal's dimming
+     scrim. Glass tokens are too transparent for these. */
+  --scrim: rgba(5, 6, 7, 0.78);
+  --surface-solid: rgba(16, 18, 21, 0.82);
+  --surface-solid-strong: rgba(15, 17, 20, 0.94);
+}
+
+.app-shell {
+  /* Only a token carrier — must not create a containing block, or the
+     fixed backdrops and modals inside would anchor to it. */
+  display: contents;
+  /* Re-resolve the inherited text colour inside the island. Without this,
+     anything that does not set its own colour would keep the value
+     computed back on <body>, which is outside the island and therefore
+     the wrong scheme. */
+  color: var(--grey-100);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  /* Guards against any stray wide element introducing a horizontal
+     scrollbar. Deliberately only on body, not html too — having both
+     overflow-x: hidden makes both elements scroll containers at once
+     (overflow-x hidden forces overflow-y to compute as auto), which
+     breaks position: sticky for descendants like the header, since it
+     ends up unsure which ancestor's scrollport to stick against. */
+  overflow-x: hidden;
+  background: var(--bg);
+  color: var(--grey-100);
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Set for as long as a mod is holding a card in a drag-to-reorder grid
+   (see lib/useDragReorder.js). Sweeping the pointer across the cards
+   would otherwise select their titles and leave a highlight behind. */
+body.is-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grabbing;
+}
+
+#root {
+  position: relative;
+  min-height: 100vh;
+  isolation: isolate;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img,
+video {
+  max-width: 100%;
+  display: block;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--grey-100);
+}
+
+/* Thin accent-on-dark scrollbar — purely cosmetic, degrades fine without it. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--grey-800);
+  border-radius: var(--radius-pill);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--grey-700);
+}
+
+/* ---------------------------------------------------------------------
+   Layout helpers
+   --------------------------------------------------------------------- */
+.container {
+  width: 100%;
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+}
+
+.grid {
+  display: grid;
+  gap: 20px;
+}
+
+.grid-cards {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+@media (max-width: 480px) {
+  .grid-cards {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 14px;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   Liquid glass surfaces
+   --------------------------------------------------------------------- */
+.glass {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--shadow-soft);
+  position: relative;
+}
+
+.glass-strong {
+  background: var(--glass-bg-strong);
+}
+
+.glass-panel {
+  padding: 24px;
+}
+
+@media (max-width: 480px) {
+  .glass-panel {
+    padding: 16px;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   Buttons
+   --------------------------------------------------------------------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 22px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  font-weight: 700;
+  font-size: 0.95rem;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+  white-space: nowrap;
+}
+
+.btn:active {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* A solid object with a neutral contact shadow — not a light source. */
+.btn-accent {
+  background: var(--accent);
+  color: var(--accent-on);
+  box-shadow: var(--shadow-raise);
+}
+
+.btn-accent:hover {
+  background: var(--accent-strong);
+}
+
+.btn-glass {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  color: var(--grey-100);
+  backdrop-filter: blur(16px);
+}
+
+.btn-glass:hover {
+  background: var(--glass-bg-strong);
+  border-color: var(--accent-dim);
+}
+
+/* The true "liquid glass" bend (see components/LiquidGlassFilters.jsx and
+   its use on .header__backdrop/.nav--open in Layout.css) applied to a
+   button instead of a bar — same turbulence-displacement + chromatic-
+   fringe filter, so a CTA that needs to stand out can borrow the site's
+   one signature material instead of a flat tinted rectangle. @supports
+   guards it the same way the header does: a browser that can't resolve an
+   SVG filter reference inside backdrop-filter just keeps the plain blur
+   below instead of losing the glass look entirely. */
+.btn-fluid-glass {
+  position: relative;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  color: var(--grey-100);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+    var(--shadow-soft);
+}
+
+@supports (backdrop-filter: url(#liquid-glass-distortion)) {
+  .btn-fluid-glass {
+    backdrop-filter: url(#liquid-glass-distortion) blur(6px) saturate(160%);
+    -webkit-backdrop-filter: url(#liquid-glass-distortion) blur(6px) saturate(160%);
+  }
+}
+
+.btn-fluid-glass:hover {
+  background: var(--glass-bg-strong);
+  border-color: var(--accent-dim);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+    var(--shadow-soft);
+}
+
+/* Was a pulsing neon CTA. Now it simply wears the accent as a hairline
+   and a tint, so it still leads the eye without emitting light. */
+.btn-accent-quiet {
+  border-color: var(--accent-dim);
+  color: var(--grey-100);
+}
+
+.btn-fluid-glass.btn-accent-quiet {
+  background: var(--accent-soft);
+  border-color: var(--accent-dim);
+  color: var(--grey-100);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--shadow-soft);
+}
+
+.btn-fluid-glass.btn-accent-quiet:hover {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-on);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--grey-300);
+  padding: 10px 14px;
+}
+
+.btn-ghost:hover {
+  color: var(--accent);
+}
+
+/* ---------------------------------------------------------------------
+   Form fields
+   --------------------------------------------------------------------- */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field label {
+  font-size: 0.8rem;
+  color: var(--grey-500);
+  font-weight: 600;
+}
+
+.field input,
+.field select,
+.field textarea {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  font-size: 0.95rem;
+  color: var(--grey-100);
+  outline: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  border-color: var(--accent);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.field-error {
+  color: #ff8b8b;
+  font-size: 0.8rem;
+}
+
+/* ---------------------------------------------------------------------
+   Skeleton loaders — shown while content/images are in flight so a slow
+   network produces a shaped placeholder instead of a blank flash.
+   --------------------------------------------------------------------- */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-elevated-2);
+  border-radius: var(--radius-sm);
+}
+
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.07) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: skeleton-sweep 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-sweep {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* ---------------------------------------------------------------------
+   Misc utilities
+   --------------------------------------------------------------------- */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.text-grey {
+  color: var(--grey-500);
+}
+
+.text-accent {
+  color: var(--accent);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-dim);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

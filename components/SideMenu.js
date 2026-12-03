@@ -21,6 +21,7 @@ import ConfirmDialog from './ConfirmDialog';
 import { COLORS, FONTS } from '../constants/theme';
 import { MENU_ITEMS } from '../constants/menu';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 
 const ROW_HEIGHT = 56;
 const ROW_GAP = 10;
@@ -37,6 +38,7 @@ const SPRING_CONFIG = { damping: 34, stiffness: 210, mass: 0.9 };
 const BALL_MOVE_MS = 400;
 
 function MenuRow({ item, index, activeIndex, onPress }) {
+  const { t, fonts } = useLanguage();
   const rowStyle = useAnimatedStyle(() => {
     const scale = interpolate(
       activeIndex.value,
@@ -69,7 +71,7 @@ function MenuRow({ item, index, activeIndex, onPress }) {
       </Animated.View>
       <Animated.View style={[styles.rowInner, rowStyle]}>
         <Ionicons name={item.icon} size={20} color={COLORS.textPrimary} />
-        <Text style={styles.rowLabel}>{item.label}</Text>
+        <Text style={[styles.rowLabel, { fontFamily: fonts.semiBold }]}>{t(`nav.${item.key}`)}</Text>
       </Animated.View>
     </Pressable>
   );
@@ -79,6 +81,7 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
   const { width } = useWindowDimensions();
   const panelWidth = Math.min(300, width * 0.8);
   const { user, profile, signOut } = useAuth();
+  const { t, fonts } = useLanguage();
   const [authOpen, setAuthOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
@@ -176,7 +179,7 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
           contentStyle={styles.panelContent}
         >
           <View style={styles.header}>
-            <Text style={styles.headerTitle}>Menu</Text>
+            <Text style={[styles.headerTitle, { fontFamily: fonts.bold }]}>{t('sideMenu.menuTitle')}</Text>
             <Pressable onPress={onClose} hitSlop={10}>
               <Ionicons name="close" size={22} color={COLORS.textPrimary} />
             </Pressable>
@@ -217,8 +220,8 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
               <>
                 <View style={styles.signedInRow}>
                   <Avatar pfpNumber={profile?.pfp_number} pfpUrl={profile?.pfp_url} size={32} />
-                  <Text style={styles.signedInAs} numberOfLines={1}>
-                    Signed in as {user.email}
+                  <Text style={[styles.signedInAs, { fontFamily: fonts.medium }]} numberOfLines={1}>
+                    {t('sideMenu.signedInAs', { email: user.email })}
                   </Text>
                 </View>
                 <Pressable
@@ -229,7 +232,7 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
                   }}
                 >
                   <Ionicons name="person-circle-outline" size={18} color={COLORS.textPrimary} />
-                  <Text style={styles.accountButtonText}>Account</Text>
+                  <Text style={[styles.accountButtonText, { fontFamily: fonts.semiBold }]}>{t('sideMenu.account')}</Text>
                 </Pressable>
                 <Pressable style={styles.authButton} onPress={() => setLogoutConfirmOpen(true)}>
                   <LinearGradient
@@ -238,7 +241,7 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
                     end={{ x: 1, y: 1 }}
                     style={styles.authButtonFill}
                   >
-                    <Text style={styles.authButtonText}>Log Out</Text>
+                    <Text style={[styles.authButtonText, { fontFamily: fonts.bold }]}>{t('sideMenu.logout')}</Text>
                   </LinearGradient>
                 </Pressable>
               </>
@@ -250,7 +253,7 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
                   end={{ x: 1, y: 1 }}
                   style={styles.authButtonFill}
                 >
-                  <Text style={styles.authButtonText}>Login / Sign Up</Text>
+                  <Text style={[styles.authButtonText, { fontFamily: fonts.bold }]}>{t('sideMenu.loginSignup')}</Text>
                 </LinearGradient>
               </Pressable>
             )}
@@ -262,10 +265,10 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
 
       <ConfirmDialog
         visible={logoutConfirmOpen}
-        title="Log out?"
-        message="Are you sure you want to log out of your account?"
-        confirmLabel="Yes"
-        cancelLabel="No"
+        title={t('sideMenu.logoutConfirmTitle')}
+        message={t('sideMenu.logoutConfirmMessage')}
+        confirmLabel={t('sideMenu.yes')}
+        cancelLabel={t('sideMenu.no')}
         onCancel={() => setLogoutConfirmOpen(false)}
         onConfirm={() => {
           setLogoutConfirmOpen(false);
@@ -279,7 +282,7 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
 const styles = StyleSheet.create({
   // On Android, a plain position:absolute sibling isn't reliably stacked
   // above other content by JSX order alone — it needs an explicit zIndex
-  // *and* elevation (same reasoning as StreakCelebration/WaterAlarmModal's
+  // *and* elevation (same reasoning as StreakCelebration/GiftOverlay's
   // overlays). Without this the menu could render behind page content
   // (e.g. BottomBar's own elevation, or a GlassSurface's blur layer) and
   // swallow taps meant for it instead of reaching its rows.

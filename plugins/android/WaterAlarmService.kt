@@ -189,13 +189,25 @@ class WaterAlarmService : Service() {
     const val EXTRA_AMOUNT_ML = "amountMl"
     const val ACTION_RING = "WATER_ALARM_RING"
 
+    // Android 12+ restricts starting a foreground service from the
+    // background, and Android 14 throws if the declared service type isn't
+    // allowed at that moment. An exact alarm normally earns the exemption,
+    // but when the alarm had to fall back to an inexact one (no
+    // "Alarms & reminders" access — see WaterAlarmReceiver.canScheduleExact)
+    // the exemption doesn't apply, and an uncaught throw here crashes the
+    // app from a BroadcastReceiver with no user present.
     fun start(context: Context, amountMl: Int) {
       val intent = Intent(context, WaterAlarmService::class.java)
       intent.putExtra(EXTRA_AMOUNT_ML, amountMl)
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        context.startForegroundService(intent)
-      } else {
-        context.startService(intent)
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          context.startForegroundService(intent)
+        } else {
+          context.startService(intent)
+        }
+      } catch (e: Exception) {
+        // The reminder is lost for this occurrence; the receiver has
+        // already re-armed tomorrow's before reaching here.
       }
     }
 

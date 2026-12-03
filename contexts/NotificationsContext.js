@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useAuth } from './AuthContext';
 import {
@@ -10,6 +10,7 @@ import {
   sendNotification,
   updateNotification,
 } from '../lib/notifications';
+import { presentAdminUpdateNotifications } from '../lib/adminUpdateNotify';
 
 const NotificationsContext = createContext(null);
 
@@ -25,14 +26,26 @@ export function NotificationsProvider({ children }) {
   const { user, isAdmin } = useAuth();
   const [notifications, setNotifications] = useState([]);
   const [sentNotifications, setSentNotifications] = useState([]);
+  // Ids already seen as of the last poll — null until the first load
+  // completes, so the whole existing inbox doesn't "ding" as new on cold
+  // start/login. Reset on logout so a later login starts fresh too.
+  const seenIdsRef = useRef(null);
 
   const refresh = useCallback(async () => {
     if (!user) {
       setNotifications([]);
+      seenIdsRef.current = null;
       return;
     }
     const { notifications: list } = await fetchNotifications(user.id);
     setNotifications(list);
+
+    const ids = new Set(list.map((n) => n.id));
+    if (seenIdsRef.current) {
+      const newOnes = list.filter((n) => !seenIdsRef.current.has(n.id));
+      if (newOnes.length) presentAdminUpdateNotifications(newOnes);
+    }
+    seenIdsRef.current = ids;
   }, [user]);
 
   // Direct notifications this admin has sent to a specific user — a separate
@@ -86,9 +99,15 @@ export function NotificationsProvider({ children }) {
   );
 
   const create = useCallback(
-    async ({ recipientId, message }) => {
+    async ({ recipientId, message, targetOccupation, targetSchoolId }) => {
       if (!user) return { error: new Error('Not signed in') };
-      const { error } = await sendNotification({ senderId: user.id, recipientId, message });
+      const { error } = await sendNotification({
+        senderId: user.id,
+        recipientId,
+        message,
+        targetOccupation,
+        targetSchoolId,
+      });
       if (!error) {
         refresh();
         refreshSent();

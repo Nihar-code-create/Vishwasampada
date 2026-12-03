@@ -58,6 +58,17 @@ class WaterAlarmModule(private val reactContext: ReactApplicationContext) :
     }
   }
 
+  // Lets JS ask before sending the user to the system "Alarms & reminders"
+  // screen, instead of opening it unconditionally every time.
+  @ReactMethod
+  fun canScheduleExactAlarms(promise: Promise) {
+    try {
+      promise.resolve(WaterAlarmReceiver.canScheduleExact(reactContext))
+    } catch (e: Exception) {
+      promise.resolve(false)
+    }
+  }
+
   @ReactMethod
   fun cancelAllAlarms(promise: Promise) {
     try {

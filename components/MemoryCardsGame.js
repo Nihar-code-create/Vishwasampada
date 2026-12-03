@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-na
 import { Ionicons } from '@expo/vector-icons';
 import GlassSurface from './GlassSurface';
 import MemoryCard from './MemoryCard';
+import QuitGameButton from './QuitGameButton';
 import { COLORS, FONTS } from '../constants/theme';
 import { useStreak } from '../contexts/StreakContext';
 import {
@@ -18,7 +19,7 @@ const GRID_GAP = 10;
 const MATCH_PAUSE_MS = 500;
 const MISMATCH_PAUSE_MS = 800;
 
-export default function MemoryCardsGame() {
+export default function MemoryCardsGame({ onQuit }) {
   const { width } = useWindowDimensions();
   const boardWidth = Math.min(340, width - 96);
   const cellSize = Math.floor((boardWidth - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS);
@@ -142,10 +143,13 @@ export default function MemoryCardsGame() {
             <Text style={styles.timerValue}>{bestMs !== null ? formatDuration(bestMs) : '--:--'}</Text>
           </View>
         </View>
-        <Pressable style={styles.newGameButton} onPress={newGame} hitSlop={10}>
-          <Ionicons name="refresh-outline" size={15} color={COLORS.textPrimary} />
-          <Text style={styles.newGameText}>New Game</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          <QuitGameButton onPress={onQuit} />
+          <Pressable style={styles.newGameButton} onPress={newGame} hitSlop={10}>
+            <Ionicons name="refresh-outline" size={15} color={COLORS.textPrimary} />
+            <Text style={styles.newGameText}>New Game</Text>
+          </Pressable>
+        </View>
       </View>
 
       {allMatched && (
@@ -195,6 +199,11 @@ const styles = StyleSheet.create({
   },
   timerBlock: {
     alignItems: 'flex-start',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   timerLabel: {
     fontFamily: FONTS.semiBold,

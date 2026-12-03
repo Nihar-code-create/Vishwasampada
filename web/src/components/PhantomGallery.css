@@ -1,0 +1,149 @@
+.pg-root {
+  z-index: 300;
+  animation: pg-fade-in 0.5s ease both;
+  overflow: hidden;
+}
+
+.pg-root--fullscreen {
+  position: fixed;
+  inset: 0;
+}
+
+.pg-root--contained {
+  position: relative;
+  width: 100%;
+  border-radius: var(--radius-lg, 20px);
+  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.1));
+}
+
+@keyframes pg-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Every layer below is positioned against .pg-root itself (absolute),
+   never the viewport — identical math works whether .pg-root is a fixed
+   full-viewport box or a contained, inline one. */
+#pg-stage {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  perspective: 1000px;
+  transform-style: preserve-3d;
+}
+#pg-stage.dragging {
+  cursor: grabbing;
+}
+#pg-grid {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+.pg-cell {
+  position: absolute;
+  cursor: pointer;
+  box-sizing: border-box;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+  outline-offset: 2px;
+  transition: outline-color 0.15s ease;
+}
+.pg-thumb {
+  width: 100%;
+  height: 100%;
+  background-size: cover;
+  background-position: center;
+  border-radius: 10px;
+}
+
+#pg-dim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  background: rgba(0, 0, 0, 0.38);
+}
+#pg-spotlight {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+  background: radial-gradient(
+    circle 340px at var(--mx, 50%) var(--my, 50%),
+    var(--accent-soft) 0%,
+    rgba(255, 255, 255, 0.22) 25%,
+    rgba(255, 255, 255, 0.06) 50%,
+    rgba(0, 0, 0, 0) 65%,
+    rgba(0, 0, 0, 0.3) 100%
+  );
+  mix-blend-mode: overlay;
+  transition: background 0.05s linear;
+}
+#pg-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 30%,
+    rgba(0, 0, 0, 0.2) 60%,
+    rgba(0, 0, 0, 0.8) 90%,
+    rgba(0, 0, 0, 1) 100%
+  );
+}
+
+.pg-back,
+.pg-close {
+  position: absolute;
+  top: 20px;
+  z-index: 15;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--surface-solid);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--glass-border);
+  color: #fff;
+  font-size: 1.1rem;
+}
+.pg-root--fullscreen .pg-back,
+.pg-root--fullscreen .pg-close {
+  position: fixed;
+}
+.pg-back:hover,
+.pg-close:hover {
+  color: var(--accent);
+  border-color: var(--accent-dim);
+}
+
+.pg-back {
+  left: 20px;
+  width: auto;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: .875rem;
+}
+
+.pg-close {
+  right: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pg-root {
+    animation: none;
+  }
+  .pg-cell {
+    transition: none !important;
+  }
+}

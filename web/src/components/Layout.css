@@ -1,0 +1,383 @@
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  /* Deliberately no filter/backdrop-filter/transform on this element —
+     any of those would make it the *containing block* for a `position:
+     fixed` descendant (the mobile nav drawer lives inside here, see
+     .header__bar below), confining the drawer to the header's own ~70px
+     box instead of the full viewport. The actual glass look lives on
+     .header__backdrop instead, which has no fixed-position descendants of
+     its own to worry about. */
+}
+
+.header__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  /* A real backplate, not just a faint translucent tint — at the top of
+     the page there's nothing but flat black behind the header (the
+     aurora glow is bottom-anchored), so a faint blur alone had nothing to
+     pick up and the bar read as invisible. This is opaque enough to hold
+     its own regardless of what's scrolled underneath it. */
+  background: var(--surface-solid);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-bottom: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+    0 12px 32px rgba(0, 0, 0, 0.4);
+}
+
+/* True liquid glass: bends whatever's scrolled underneath through the
+   turbulence-displacement filter (see LiquidGlassFilters.jsx) instead of
+   just blurring it, with a faint red/blue edge fringe. @supports guards
+   it — Safari versions that don't resolve an SVG filter reference inside
+   backdrop-filter just keep the plain blur above instead of losing the
+   backplate entirely. */
+@supports (backdrop-filter: url(#liquid-glass-distortion)) {
+  .header__backdrop {
+    backdrop-filter: url(#liquid-glass-distortion) blur(6px) saturate(160%);
+    -webkit-backdrop-filter: url(#liquid-glass-distortion) blur(6px) saturate(160%);
+  }
+}
+
+.header__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--header-h);
+  gap: 16px;
+  padding-block: 10px;
+}
+
+.header__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 800;
+  font-size: 1.05rem;
+  flex-shrink: 0;
+}
+
+.header__logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+.nav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  justify-content: center;
+}
+
+/* The floating "current page" pill — a single element that travels behind
+   whichever link is active instead of each link owning its own background,
+   so switching pages reads as one shape sliding over rather than the old
+   pill disappearing and a new one popping in. Sits under the links
+   (z-index 0 vs 1) so label text stays legible on top of it. Desktop only;
+   the stacked mobile drawer (below) keeps a plain per-link background
+   since there's no single shared row for a pill to travel along. */
+.nav__indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  box-shadow:
+    inset 0 1px 1px var(--glass-highlight),
+    var(--shadow-raise);
+  pointer-events: none;
+  will-change: transform, width;
+  transition: transform 0.38s cubic-bezier(0.4, 0, 0.2, 1), width 0.38s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.nav__link {
+  position: relative;
+  z-index: 1;
+  padding: 10px 16px;
+  border-radius: var(--radius-pill);
+  color: var(--grey-300);
+  font-weight: 600;
+  font-size: 0.92rem;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.nav__link:hover {
+  color: var(--grey-100);
+  background: var(--glass-bg);
+}
+
+.nav__link--active {
+  color: var(--accent-on);
+}
+
+.nav__mobile-actions {
+  display: none;
+}
+
+.header__actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+  padding-left: 6px;
+}
+
+.icon-btn {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  color: var(--grey-300);
+  flex-shrink: 0;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.icon-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent-dim);
+}
+
+.icon-btn__badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-on);
+  font-size: 0.65rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Just a link now — <Avatar> inside draws the picture (or the initial
+   when there is none). */
+.header__avatar {
+  display: flex;
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+}
+
+.header__avatar:hover .avatar {
+  border-color: var(--accent);
+}
+
+.header__burger {
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.header__burger span {
+  display: block;
+  height: 2px;
+  background: var(--grey-100);
+  border-radius: 2px;
+}
+
+.main {
+  position: relative;
+  z-index: 1;
+  min-height: calc(100vh - var(--header-h) - 80px);
+}
+
+.footer {
+  position: relative;
+  z-index: 1;
+  padding: 28px 0 40px;
+}
+
+.footer__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.85rem;
+}
+
+/* Three items across the bar, so the credit has to be centred against
+   the viewport rather than against whatever width the other two happen
+   to take: the outer two share the leftover space equally and the
+   credit itself stays its natural width in the middle. */
+.footer__bar > p {
+  flex: 1 1 0;
+}
+
+.footer__links {
+  display: flex;
+  flex: 1 1 0;
+  justify-content: flex-end;
+  gap: 18px;
+}
+
+.footer__credit {
+  flex: 0 0 auto;
+  color: var(--grey-500);
+  white-space: nowrap;
+  transition: color 0.18s ease;
+}
+
+.footer__credit strong {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--grey-300);
+  transition: color 0.18s ease;
+}
+
+.footer__credit:hover,
+.footer__credit:hover strong {
+  color: var(--accent);
+}
+
+/* Stacked, the three centre on each other instead. */
+@media (max-width: 720px) {
+  .footer__bar {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .footer__bar > p,
+  .footer__links {
+    flex: 0 0 auto;
+    justify-content: center;
+  }
+}
+
+.footer__links a:hover {
+  color: var(--accent);
+}
+
+.nav-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: var(--scrim);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.nav-scrim--open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (max-width: 860px) {
+  .nav {
+    position: fixed;
+    top: var(--header-h);
+    right: 0;
+    bottom: 0;
+    left: auto;
+    width: min(84vw, 340px);
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: stretch;
+    padding: 20px;
+    gap: 6px;
+    /* A real, solid-ish back plate (matches .header's own backplate)
+       rather than a faint page-wide blur — this is a distinct drawer
+       panel, not a transparent overlay. */
+    background: var(--surface-solid-strong);
+    backdrop-filter: blur(26px) saturate(160%);
+    -webkit-backdrop-filter: blur(26px) saturate(160%);
+    border-left: 1px solid var(--glass-border);
+    box-shadow:
+      inset 1px 0 0 var(--glass-highlight),
+      inset -1px 0 0 rgba(0, 0, 0, 0.3),
+      -16px 0 40px rgba(0, 0, 0, 0.5);
+    transform: translateX(100%);
+    transition: transform 0.28s ease;
+    z-index: 40;
+    overflow-y: auto;
+  }
+
+  /* Same liquid-glass bend as the header (see the @supports block there) —
+     only while the drawer is actually open, since an off-screen element
+     (translateX(100%)) paying for a turbulence filter every frame would be
+     wasted GPU work for something nobody can see. */
+  @supports (backdrop-filter: url(#liquid-glass-distortion)) {
+    .nav--open {
+      backdrop-filter: url(#liquid-glass-distortion) blur(8px) saturate(160%);
+      -webkit-backdrop-filter: url(#liquid-glass-distortion) blur(8px) saturate(160%);
+    }
+  }
+
+  .nav--open {
+    transform: translateX(0);
+  }
+
+  .nav__indicator {
+    display: none;
+  }
+
+  .nav__link {
+    text-align: center;
+    padding: 14px;
+  }
+
+  .nav__link--active {
+    background: linear-gradient(135deg, var(--accent-strong), var(--accent));
+  }
+
+  .nav__mobile-actions {
+    display: block;
+    margin-top: 12px;
+    text-align: center;
+  }
+
+  .nav__mobile-actions .btn {
+    width: 100%;
+  }
+
+  .header__cta {
+    display: none;
+  }
+
+  .header__burger {
+    display: flex;
+  }
+}
+
+/* Below this, the header's brand text + full icon cluster (notifications,
+   cart, avatar, burger) no longer all fit on one line without forcing the
+   bar — and the whole page — wider than the viewport. Drop the wordmark
+   down to just the logo mark so the burger always stays on-screen next to
+   the avatar instead of being squeezed off the right edge. */
+@media (max-width: 480px) {
+  .header__brand span {
+    display: none;
+  }
+
+  .header__actions {
+    gap: 10px;
+    padding-left: 0;
+  }
+}

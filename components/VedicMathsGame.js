@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import GlassSurface from './GlassSurface';
+import QuitGameButton from './QuitGameButton';
 import { COLORS, FONTS } from '../constants/theme';
 import { useStreak } from '../contexts/StreakContext';
 import {
@@ -17,7 +18,7 @@ import {
 
 const STAGE = { SETUP: 'setup', PLAYING: 'playing', WON: 'won', LOST: 'lost' };
 
-export default function VedicMathsGame() {
+export default function VedicMathsGame({ onQuit }) {
   const { registerWin } = useStreak();
 
   const [level, setLevel] = useState(MIN_LEVEL);
@@ -155,9 +156,12 @@ export default function VedicMathsGame() {
     return (
       <GlassSurface radius={24} intensity={55} contentStyle={styles.content}>
         <View style={styles.playHeader}>
-          <Text style={styles.progressText}>
-            Question {questionIndex + 1}/{QUESTIONS_PER_ROUND}
-          </Text>
+          <View style={styles.playHeaderLeft}>
+            <QuitGameButton onPress={onQuit} />
+            <Text style={styles.progressText}>
+              Question {questionIndex + 1}/{QUESTIONS_PER_ROUND}
+            </Text>
+          </View>
           <Text style={styles.levelBadge}>Level {level}</Text>
         </View>
 
@@ -349,6 +353,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  playHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   progressText: {
     fontFamily: FONTS.semiBold,

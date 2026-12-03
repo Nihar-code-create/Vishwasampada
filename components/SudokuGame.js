@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import GlassSurface from './GlassSurface';
+import QuitGameButton from './QuitGameButton';
 import { COLORS, FONTS } from '../constants/theme';
 import { useStreak } from '../contexts/StreakContext';
 import { generatePuzzle, findConflictIndices } from '../lib/sudoku';
@@ -10,7 +11,7 @@ const CLUES = 34;
 const THIN_LINE = 'rgba(0,0,0,0.2)';
 const THICK_LINE = '#000000';
 
-export default function SudokuGame() {
+export default function SudokuGame({ onQuit }) {
   const { width } = useWindowDimensions();
   const cellSize = Math.floor(Math.min(320, width - 96) / 9);
   const boardSize = cellSize * 9;
@@ -74,6 +75,7 @@ export default function SudokuGame() {
   return (
     <GlassSurface radius={24} intensity={55} contentStyle={styles.content}>
       <View style={styles.header}>
+        <QuitGameButton onPress={onQuit} />
         <Pressable style={styles.newGameButton} onPress={newGame} hitSlop={10}>
           <Ionicons name="refresh-outline" size={15} color={COLORS.textPrimary} />
           <Text style={styles.newGameText}>New Game</Text>
@@ -162,7 +164,7 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
+    justifyContent: 'space-between',
     alignItems: 'center',
     width: '100%',
     marginBottom: 14,

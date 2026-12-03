@@ -17,9 +17,26 @@ import GlassSurface from './GlassSurface';
 import Avatar from './Avatar';
 import { COLORS, FONTS } from '../constants/theme';
 import { fetchUsers } from '../lib/notifications';
+import { searchSchools } from '../lib/schools';
 import { useNotifications } from '../contexts/NotificationsContext';
 
-const EVERYONE = { id: null, full_name: 'Everyone' };
+// Pseudo-recipients: id stays null for all of them (a broadcast, not a
+// direct message to one person) — `occupation` is what turns "everyone"
+// into "everyone who is a teacher", etc. (see sendNotification/
+// listNotifications in aws/lambda/index.mjs for how that filter is
+// applied). Picking an actual person below still works the same as
+// before — that sets `id`, which always means exactly that one person
+// regardless of occupation/school.
+const GROUPS = [
+  { id: null, full_name: 'Everyone', occupation: null },
+  { id: null, full_name: 'Directors', occupation: 'school_director' },
+  { id: null, full_name: 'Teachers', occupation: 'teacher' },
+  { id: null, full_name: 'Students', occupation: 'student' },
+  { id: null, full_name: 'CAP Educators', occupation: 'cap_tutor' },
+];
+const EVERYONE = GROUPS[0];
+const ALL_SCHOOLS = { id: null, name: 'All Schools' };
+const SCHOOL_SEARCH_DEBOUNCE_MS = 300;
 
 export default function CreateNotificationDialog({ visible, onClose }) {
   const { create } = useNotifications();
@@ -29,6 +46,11 @@ export default function CreateNotificationDialog({ visible, onClose }) {
   const [search, setSearch] = useState('');
   const [users, setUsers] = useState([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [school, setSchool] = useState(ALL_SCHOOLS);
+  const [schoolPickerOpen, setSchoolPickerOpen] = useState(false);
+  const [schoolSearch, setSchoolSearch] = useState('');
+  const [schools, setSchools] = useState([]);
+  const [loadingSchools, setLoadingSchools] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
 
@@ -47,6 +69,34 @@ export default function CreateNotificationDialog({ visible, onClose }) {
     };
   }, [pickerOpen, search]);
 
+  // CAP Educators have no school on their profile (see REQUIRES_SCHOOL in
+  // constants/occupations.js) and a direct message already names exactly
+  // one person — a school filter doesn't apply to either, so it's hidden
+  // rather than just disabled.
+  const schoolApplicable = recipient.id === null && recipient.occupation !== 'cap_tutor';
+
+  useEffect(() => {
+    if (!schoolPickerOpen) return undefined;
+    const q = schoolSearch.trim();
+    if (!q) {
+      setSchools([]);
+      return undefined;
+    }
+    let cancelled = false;
+    setLoadingSchools(true);
+    const timer = setTimeout(async () => {
+      const { schools: list } = await searchSchools(q);
+      if (!cancelled) {
+        setSchools(list);
+        setLoadingSchools(false);
+      }
+    }, SCHOOL_SEARCH_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [schoolPickerOpen, schoolSearch]);
+
   if (!visible) return null;
 
   const reset = () => {
@@ -54,6 +104,9 @@ export default function CreateNotificationDialog({ visible, onClose }) {
     setRecipient(EVERYONE);
     setPickerOpen(false);
     setSearch('');
+    setSchool(ALL_SCHOOLS);
+    setSchoolPickerOpen(false);
+    setSchoolSearch('');
     setError('');
   };
 
@@ -66,6 +119,18 @@ export default function CreateNotificationDialog({ visible, onClose }) {
     setRecipient(person);
     setPickerOpen(false);
     setSearch('');
+    // A school filter only makes sense alongside a broadcast — switching
+    // to a direct message (or CAP Educators) drops whatever was picked
+    // rather than silently keeping it set but unused.
+    if (person.id !== null || person.occupation === 'cap_tutor') {
+      setSchool(ALL_SCHOOLS);
+    }
+  };
+
+  const selectSchool = (s) => {
+    setSchool(s);
+    setSchoolPickerOpen(false);
+    setSchoolSearch('');
   };
 
   const handleSend = async () => {
@@ -75,7 +140,12 @@ export default function CreateNotificationDialog({ visible, onClose }) {
     }
     setSending(true);
     setError('');
-    const { error: sendError } = await create({ recipientId: recipient.id, message: message.trim() });
+    const { error: sendError } = await create({
+      recipientId: recipient.id,
+      message: message.trim(),
+      targetOccupation: recipient.id === null ? recipient.occupation : null,
+      targetSchoolId: schoolApplicable ? school.id : null,
+    });
     setSending(false);
     if (sendError) {
       setError(sendError.message);
@@ -147,12 +217,14 @@ export default function CreateNotificationDialog({ visible, onClose }) {
                 />
 
                 <ScrollView style={styles.pickerList} keyboardShouldPersistTaps="handled">
-                  <Pressable style={styles.pickerRow} onPress={() => selectRecipient(EVERYONE)}>
-                    <View style={styles.everyoneIcon}>
-                      <Ionicons name="people-outline" size={14} color={COLORS.textPrimary} />
-                    </View>
-                    <Text style={styles.pickerRowText}>Everyone</Text>
-                  </Pressable>
+                  {GROUPS.map((group) => (
+                    <Pressable key={group.full_name} style={styles.pickerRow} onPress={() => selectRecipient(group)}>
+                      <View style={styles.everyoneIcon}>
+                        <Ionicons name="people-outline" size={14} color={COLORS.textPrimary} />
+                      </View>
+                      <Text style={styles.pickerRowText}>{group.full_name}</Text>
+                    </Pressable>
+                  ))}
 
                   {loadingUsers && <ActivityIndicator style={styles.pickerLoading} />}
 
@@ -171,6 +243,67 @@ export default function CreateNotificationDialog({ visible, onClose }) {
                   )}
                 </ScrollView>
               </View>
+            )}
+
+            {schoolApplicable && (
+              <>
+                <Text style={styles.label}>School</Text>
+                <Pressable style={styles.toRow} onPress={() => setSchoolPickerOpen((v) => !v)}>
+                  <View style={styles.toRowIdentity}>
+                    <View style={styles.everyoneIcon}>
+                      <Ionicons name={school.id ? 'school-outline' : 'globe-outline'} size={14} color={COLORS.textPrimary} />
+                    </View>
+                    <Text style={styles.toRowText} numberOfLines={1}>
+                      {school.name}
+                    </Text>
+                  </View>
+                  <Ionicons name={schoolPickerOpen ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
+                </Pressable>
+
+                {schoolPickerOpen && (
+                  <View style={styles.pickerPanel}>
+                    <TextInput
+                      style={styles.searchInput}
+                      placeholder="Search schools..."
+                      placeholderTextColor="rgba(0,0,0,0.4)"
+                      value={schoolSearch}
+                      onChangeText={setSchoolSearch}
+                      autoCapitalize="none"
+                    />
+
+                    <ScrollView style={styles.pickerList} keyboardShouldPersistTaps="handled">
+                      <Pressable style={styles.pickerRow} onPress={() => selectSchool(ALL_SCHOOLS)}>
+                        <View style={styles.everyoneIcon}>
+                          <Ionicons name="globe-outline" size={14} color={COLORS.textPrimary} />
+                        </View>
+                        <Text style={styles.pickerRowText}>All Schools</Text>
+                      </Pressable>
+
+                      {loadingSchools && <ActivityIndicator style={styles.pickerLoading} />}
+
+                      {!loadingSchools &&
+                        schools.map((s) => (
+                          <Pressable key={s.id} style={styles.pickerRow} onPress={() => selectSchool(s)}>
+                            <View style={styles.schoolRowTextWrap}>
+                              <Text style={styles.pickerRowText} numberOfLines={1}>
+                                {s.name}
+                              </Text>
+                              {!!s.area && (
+                                <Text style={styles.pickerRowArea} numberOfLines={1}>
+                                  {s.area}
+                                </Text>
+                              )}
+                            </View>
+                          </Pressable>
+                        ))}
+
+                      {!loadingSchools && schoolSearch.trim() && schools.length === 0 && (
+                        <Text style={styles.pickerEmpty}>No schools found</Text>
+                      )}
+                    </ScrollView>
+                  </View>
+                )}
+              </>
             )}
 
             {!!error && <Text style={styles.error}>{error}</Text>}
@@ -315,6 +448,15 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 13,
     color: COLORS.textPrimary,
+  },
+  schoolRowTextWrap: {
+    flex: 1,
+  },
+  pickerRowArea: {
+    marginTop: 2,
+    fontFamily: FONTS.regular,
+    fontSize: 11,
+    color: 'rgba(0,0,0,0.45)',
   },
   pickerLoading: {
     marginVertical: 12,

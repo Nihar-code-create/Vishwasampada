@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.vishwasampada",
+      "sha256_cert_fingerprints": [
+        "7F:47:25:9A:7F:C5:9E:92:8E:F3:FF:49:5D:C7:1D:7A:23:6D:81:7E:99:37:44:D5:7D:A4:A3:F5:60:38:E0:F6"
+      ]
+    }
+  }
+]

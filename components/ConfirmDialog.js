@@ -1,17 +1,19 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import GlassSurface from './GlassSurface';
-import { COLORS, FONTS } from '../constants/theme';
+import { COLORS } from '../constants/theme';
+import { useLanguage } from '../contexts/LanguageContext';
 
 export default function ConfirmDialog({
   visible,
   title,
   message,
-  confirmLabel = 'Yes',
-  cancelLabel = 'No',
+  confirmLabel,
+  cancelLabel,
   onConfirm,
   onCancel,
 }) {
+  const { t, fonts } = useLanguage();
   if (!visible) return null;
 
   return (
@@ -26,12 +28,12 @@ export default function ConfirmDialog({
           style={styles.card}
           contentStyle={styles.cardContent}
         >
-          <Text style={styles.title}>{title}</Text>
-          {!!message && <Text style={styles.message}>{message}</Text>}
+          <Text style={[styles.title, { fontFamily: fonts.bold }]}>{title}</Text>
+          {!!message && <Text style={[styles.message, { fontFamily: fonts.regular }]}>{message}</Text>}
 
           <View style={styles.buttonRow}>
             <Pressable style={styles.cancelButton} onPress={onCancel}>
-              <Text style={styles.cancelText}>{cancelLabel}</Text>
+              <Text style={[styles.cancelText, { fontFamily: fonts.semiBold }]}>{cancelLabel ?? t('sideMenu.no')}</Text>
             </Pressable>
 
             <Pressable style={styles.confirmButton} onPress={onConfirm}>
@@ -41,7 +43,7 @@ export default function ConfirmDialog({
                 end={{ x: 1, y: 1 }}
                 style={styles.confirmFill}
               >
-                <Text style={styles.confirmText}>{confirmLabel}</Text>
+                <Text style={[styles.confirmText, { fontFamily: fonts.bold }]}>{confirmLabel ?? t('sideMenu.yes')}</Text>
               </LinearGradient>
             </Pressable>
           </View>
@@ -71,13 +73,11 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   title: {
-    fontFamily: FONTS.bold,
     fontSize: 17,
     color: COLORS.textPrimary,
     marginBottom: 6,
   },
   message: {
-    fontFamily: FONTS.regular,
     fontSize: 13,
     color: 'rgba(0,0,0,0.6)',
     marginBottom: 18,
@@ -95,7 +95,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.06)',
   },
   cancelText: {
-    fontFamily: FONTS.semiBold,
     fontSize: 14,
     color: COLORS.textPrimary,
   },
@@ -110,7 +109,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   confirmText: {
-    fontFamily: FONTS.bold,
     fontSize: 14,
     color: '#1c1408',
   },

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import GlassSurface from './GlassSurface';
 import SignInPrompt from './SignInPrompt';
@@ -7,14 +9,31 @@ import ConfirmDialog from './ConfirmDialog';
 import ImageViewerModal from './ImageViewerModal';
 import { COLORS, FONTS } from '../constants/theme';
 import { useAuth } from '../contexts/AuthContext';
-import { deleteGalleryPhoto, fetchGalleryPhotos, uploadGalleryPhoto } from '../lib/gallery';
+import { deleteGalleryPhoto, fetchGalleryPhotos, reorderGalleryPhotos, uploadGalleryPhoto } from '../lib/gallery';
+import { useCachedUri } from '../lib/mediaCache';
 
 const CONTENT_MAX_WIDTH = 640;
 const CONTENT_HORIZONTAL_PADDING = 48;
 const COLUMNS = 3;
 const GAP = 10;
+const LONG_PRESS_MS = 350;
 
-async function pickImage() {
+function clamp(value, min, max) {
+  'worklet';
+  return Math.min(max, Math.max(min, value));
+}
+
+function cellX(index, tileSize, gap) {
+  'worklet';
+  return (index % COLUMNS) * (tileSize + gap);
+}
+
+function cellY(index, tileSize, gap) {
+  'worklet';
+  return Math.floor(index / COLUMNS) * (tileSize + gap);
+}
+
+async function pickImages() {
   // Imported lazily: this native module only exists once the app has been
   // rebuilt with it included, and a top-level import would crash the whole
   // app on older builds before that rebuild happens.
@@ -22,22 +41,131 @@ async function pickImage() {
   try {
     ImagePicker = await import('expo-image-picker');
   } catch {
-    return { error: new Error('Photo upload needs an app update. Please try again after the app is updated.') };
+    return { assets: [], error: new Error('Photo upload needs an app update. Please try again after the app is updated.') };
   }
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) {
-    return { error: new Error('Photo library permission is required to upload a photo.') };
+    return { assets: [], error: new Error('Photo library permission is required to upload a photo.') };
   }
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
     quality: 0.5,
     base64: true,
+    allowsMultipleSelection: true,
+    selectionLimit: 0,
+    orderedSelection: true,
   });
-  if (result.canceled || !result.assets?.[0]) return { asset: null, error: null };
-  return { asset: result.assets[0], error: null };
+  if (result.canceled || !result.assets?.length) return { assets: [], error: null };
+  return { assets: result.assets, error: null };
 }
 
-export default function GalleryPage() {
+// One draggable tile. `positions` is a shared id->index map for the whole
+// grid; dragging only ever mutates that shared value (reassigned, never
+// patched in place, so useAnimatedStyle picks up the change), and the new
+// order is pushed to the server as soon as the drag ends — there's no
+// separate Save step. Only a mod (canDrag) gets the long-press gesture;
+// everyone else keeps the plain tap-to-view Pressable.
+function GalleryTile({ photo, index, count, tileSize, positions, draggingId, canDrag, onPress, onDelete, onReordered }) {
+  const { id } = photo;
+  const imageUri = useCachedUri('gallery', photo.id, photo.url);
+  const startIndex = useSharedValue(index);
+  const dragX = useSharedValue(0);
+  const dragY = useSharedValue(0);
+
+  const pan = Gesture.Pan()
+    .activateAfterLongPress(LONG_PRESS_MS)
+    .onStart(() => {
+      startIndex.value = positions.value[id];
+      draggingId.value = id;
+    })
+    .onUpdate((e) => {
+      dragX.value = e.translationX;
+      dragY.value = e.translationY;
+      const startCol = startIndex.value % COLUMNS;
+      const startRow = Math.floor(startIndex.value / COLUMNS);
+      const col = clamp(Math.round(startCol + dragX.value / tileSize), 0, COLUMNS - 1);
+      const row = Math.round(startRow + dragY.value / tileSize);
+      const newIndex = clamp(row * COLUMNS + col, 0, count - 1);
+      const oldIndex = positions.value[id];
+      if (newIndex !== oldIndex) {
+        const updated = { ...positions.value };
+        Object.keys(updated).forEach((key) => {
+          if (key === id) return;
+          const idx = updated[key];
+          if (oldIndex < newIndex) {
+            if (idx > oldIndex && idx <= newIndex) updated[key] = idx - 1;
+          } else if (idx >= newIndex && idx < oldIndex) {
+            updated[key] = idx + 1;
+          }
+        });
+        updated[id] = newIndex;
+        positions.value = updated;
+      }
+    })
+    .onEnd(() => {
+      dragX.value = withTiming(0, { duration: 150 });
+      dragY.value = withTiming(0, { duration: 150 });
+      draggingId.value = null;
+      runOnJS(onReordered)();
+    });
+
+  const tap = Gesture.Tap().onEnd(() => {
+    runOnJS(onPress)();
+  });
+
+  const animatedStyle = useAnimatedStyle(() => {
+    const isDragging = draggingId.value === id;
+    const idx = positions.value[id] ?? index;
+    const restX = cellX(idx, tileSize, GAP);
+    const restY = cellY(idx, tileSize, GAP);
+    const baseX = cellX(startIndex.value, tileSize, GAP);
+    const baseY = cellY(startIndex.value, tileSize, GAP);
+    return {
+      transform: [
+        { translateX: isDragging ? baseX + dragX.value : withTiming(restX, { duration: 200 }) },
+        { translateY: isDragging ? baseY + dragY.value : withTiming(restY, { duration: 200 }) },
+        { scale: withTiming(isDragging ? 1.06 : 1, { duration: 150 }) },
+      ],
+      zIndex: isDragging ? 10 : 1,
+      shadowOpacity: isDragging ? 0.35 : 0,
+    };
+  });
+
+  const content = (
+    <GlassSurface radius={16} intensity={45} contentStyle={styles.tileContent} style={styles.tileSurface}>
+      <Image source={{ uri: imageUri }} style={styles.image} />
+    </GlassSurface>
+  );
+
+  return (
+    <Animated.View style={[styles.tile, { width: tileSize, height: tileSize }, animatedStyle]}>
+      {canDrag ? (
+        <GestureDetector gesture={Gesture.Exclusive(pan, tap)}>
+          <View style={styles.tilePressable}>{content}</View>
+        </GestureDetector>
+      ) : (
+        <Pressable style={styles.tilePressable} onPress={onPress}>
+          {content}
+        </Pressable>
+      )}
+
+      {canDrag && (
+        <Pressable style={styles.deleteBadge} onPress={onDelete} hitSlop={8}>
+          <Ionicons name="trash-outline" size={14} color="#ffffff" />
+        </Pressable>
+      )}
+    </Animated.View>
+  );
+}
+
+// autoOpenPhotoId/onAutoOpenHandled: a shared gallery link opened while the
+// app was already installed (see lib/share.js + web/public/share.html, the
+// Netlify-hosted landing page) lands here via App.js's Linking listener —
+// same "autoOpenKey" pattern VideosPage uses for a shared video link.
+// Unlike selectedId there, ImageViewerModal takes the full photo object
+// rather than an id, so this waits for `photos` to actually contain a
+// matching entry before opening the viewer.
+export default function GalleryPage({ autoOpenPhotoId, onAutoOpenHandled }) {
   const { user, isAdmin } = useAuth();
   const { width } = useWindowDimensions();
   const contentWidth = Math.min(width, CONTENT_MAX_WIDTH) - CONTENT_HORIZONTAL_PADDING;
@@ -46,9 +174,18 @@ export default function GalleryPage() {
   const [photos, setPhotos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [uploading, setUploading] = useState(false);
+  // { done, total } while a multi-photo upload is in flight, else null.
+  const [uploadProgress, setUploadProgress] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [viewerPhoto, setViewerPhoto] = useState(null);
+
+  const positions = useSharedValue({});
+  const draggingId = useSharedValue(null);
+
+  useEffect(() => {
+    positions.value = Object.fromEntries(photos.map((p, i) => [p.id, i]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photos]);
 
   useEffect(() => {
     if (!user) return;
@@ -64,27 +201,44 @@ export default function GalleryPage() {
     };
   }, [user]);
 
+  useEffect(() => {
+    if (!autoOpenPhotoId) return;
+    const photo = photos.find((p) => p.id === autoOpenPhotoId);
+    if (!photo) return;
+    setViewerPhoto(photo);
+    onAutoOpenHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpenPhotoId, photos]);
+
   if (!user) {
     return <SignInPrompt message="Sign in to view the gallery." />;
   }
 
   const handleUpload = async () => {
     setError('');
-    const { asset, error: pickError } = await pickImage();
+    const { assets, error: pickError } = await pickImages();
     if (pickError) {
       setError(pickError.message);
       return;
     }
-    if (!asset) return;
+    if (!assets.length) return;
 
-    setUploading(true);
-    const { photo, error: uploadError } = await uploadGalleryPhoto(asset.base64, asset.mimeType || 'image/jpeg');
-    setUploading(false);
-    if (uploadError) {
-      setError(uploadError.message || 'Could not upload photo.');
-      return;
+    // Uploaded one at a time, not batched into one request: the upload
+    // route is the base64-body path capped by Lambda's ~6MB synchronous
+    // payload limit, and a handful of full-size photos would blow past
+    // that if sent together.
+    setUploadProgress({ done: 0, total: assets.length });
+    for (let i = 0; i < assets.length; i += 1) {
+      const asset = assets[i];
+      const { photo, error: uploadError } = await uploadGalleryPhoto(asset.base64, asset.mimeType || 'image/jpeg');
+      if (uploadError) {
+        setError(uploadError.message || 'Could not upload photo.');
+        break;
+      }
+      setPhotos((prev) => [photo, ...prev]);
+      setUploadProgress({ done: i + 1, total: assets.length });
     }
-    setPhotos((prev) => [photo, ...prev]);
+    setUploadProgress(null);
   };
 
   const handleConfirmDelete = async () => {
@@ -98,18 +252,35 @@ export default function GalleryPage() {
     }
   };
 
+  const handleReordered = () => {
+    const order = Object.entries(positions.value)
+      .sort((a, b) => a[1] - b[1])
+      .map(([id]) => id);
+    setPhotos((prev) => {
+      const byId = Object.fromEntries(prev.map((p) => [p.id, p]));
+      return order.map((id) => byId[id]).filter(Boolean);
+    });
+    reorderGalleryPhotos(order).then(({ error: reorderError }) => {
+      if (reorderError) setError('Could not save the new order.');
+    });
+  };
+
   return (
     <View style={styles.container}>
       {isAdmin && (
-        <Pressable style={styles.uploadButton} onPress={handleUpload} disabled={uploading}>
-          {uploading ? (
+        <Pressable style={styles.uploadButton} onPress={handleUpload} disabled={!!uploadProgress}>
+          {uploadProgress ? (
             <ActivityIndicator size="small" color={COLORS.textOnDark} />
           ) : (
             <Ionicons name="cloud-upload-outline" size={18} color={COLORS.textOnDark} />
           )}
-          <Text style={styles.uploadButtonText}>{uploading ? 'Uploading…' : 'Upload Photo'}</Text>
+          <Text style={styles.uploadButtonText}>
+            {uploadProgress ? `Uploading ${uploadProgress.done}/${uploadProgress.total}…` : 'Upload Photos'}
+          </Text>
         </Pressable>
       )}
+
+      {isAdmin && photos.length > 1 && <Text style={styles.hint}>Long-press a photo to drag and reorder.</Text>}
 
       {!!error && <Text style={styles.error}>{error}</Text>}
 
@@ -122,21 +293,21 @@ export default function GalleryPage() {
       )}
 
       {!loading && photos.length > 0 && (
-        <View style={styles.grid}>
-          {photos.map((photo) => (
-            <View key={photo.id} style={{ width: tileSize, height: tileSize }}>
-              <Pressable style={styles.tilePressable} onPress={() => setViewerPhoto(photo)}>
-                <GlassSurface radius={16} intensity={45} contentStyle={styles.tileContent} style={styles.tile}>
-                  <Image source={{ uri: photo.url }} style={styles.image} />
-                </GlassSurface>
-              </Pressable>
-
-              {isAdmin && (
-                <Pressable style={styles.deleteBadge} onPress={() => setDeleteTarget(photo)} hitSlop={8}>
-                  <Ionicons name="trash-outline" size={14} color="#ffffff" />
-                </Pressable>
-              )}
-            </View>
+        <View style={[styles.grid, { height: Math.ceil(photos.length / COLUMNS) * (tileSize + GAP) - GAP }]}>
+          {photos.map((photo, index) => (
+            <GalleryTile
+              key={photo.id}
+              photo={photo}
+              index={index}
+              count={photos.length}
+              tileSize={tileSize}
+              positions={positions}
+              draggingId={draggingId}
+              canDrag={isAdmin}
+              onPress={() => setViewerPhoto(photo)}
+              onDelete={() => setDeleteTarget(photo)}
+              onReordered={handleReordered}
+            />
           ))}
         </View>
       )}
@@ -176,6 +347,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: COLORS.textOnDark,
   },
+  hint: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.6)',
+  },
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
@@ -194,14 +370,21 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: GAP,
+    position: 'relative',
+  },
+  tile: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 10,
+    elevation: 4,
   },
   tilePressable: {
     flex: 1,
   },
-  tile: {
+  tileSurface: {
     flex: 1,
   },
   tileContent: {

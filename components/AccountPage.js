@@ -7,13 +7,18 @@ import GlassSurface from './GlassSurface';
 import Avatar from './Avatar';
 import SignInPrompt from './SignInPrompt';
 import AvatarCropperModal from './AvatarCropperModal';
+import BirthdayDatePicker from './BirthdayDatePicker';
 import { COLORS, FONTS } from '../constants/theme';
 import { PFP_NUMBERS } from '../constants/avatars';
 import { REQUIRES_SCHOOL, occupationInfo } from '../constants/occupations';
 import { useAuth } from '../contexts/AuthContext';
 import { useStreak } from '../contexts/StreakContext';
-import { deleteAccount, updateAvatar, updateAvatarPhoto, updateProfileDetails, updateProfileVisibility } from '../lib/profile';
-import { getBaseUrl, setBaseUrl } from '../lib/serverConfig';
+import { useLanguage } from '../contexts/LanguageContext';
+import { deleteAccount, updateAvatar, updateAvatarPhoto, updateBirthday, updateProfileDetails, updateProfileVisibility } from '../lib/profile';
+import { calculateAge, formatBirthday, fromISODate, toISODate } from '../lib/birthday';
+import { getBaseUrl, setBaseUrl, SERVER_URL_OVERRIDE_ENABLED } from '../lib/serverConfig';
+
+const DEFAULT_BIRTHDAY_YEAR = new Date().getFullYear() - 20;
 
 const MAX_SUGGESTIONS = 5;
 
@@ -81,6 +86,7 @@ function formFromProfile(profile) {
     schoolName: profile?.school_name ?? '',
     schoolClass: profile?.school_class ?? '',
     rollNumber: profile?.roll_number ?? '',
+    birthdayDate: fromISODate(profile?.date_of_birth) ?? { day: 1, month: 0, year: DEFAULT_BIRTHDAY_YEAR },
   };
 }
 
@@ -131,6 +137,7 @@ function LocationField({ label, value, onChangeText, onFocus, active, suggestion
 export default function AccountPage() {
   const { user, profile, profileError, refreshProfile, signOut } = useAuth();
   const { streak } = useStreak();
+  const { t } = useLanguage();
   const [mode, setMode] = useState('view');
   const [form, setForm] = useState(() => formFromProfile(profile));
   const [activeField, setActiveField] = useState(null);
@@ -366,9 +373,21 @@ export default function AccountPage() {
       schoolClass: form.schoolClass.trim(),
       rollNumber: form.rollNumber.trim(),
     });
+
+    // Only actually writes a birthday if one already existed (editing it) or
+    // the user touched the picker away from its default placeholder value —
+    // otherwise opening "Edit Profile" to change something unrelated would
+    // silently invent a birthday for an account that never set one.
+    const originalBirthday = fromISODate(profile?.date_of_birth);
+    const birthdayChanged = JSON.stringify(originalBirthday) !== JSON.stringify(form.birthdayDate);
+    let birthdayError = null;
+    if (profile?.date_of_birth || birthdayChanged) {
+      ({ error: birthdayError } = await updateBirthday(toISODate(form.birthdayDate)));
+    }
+
     setSaving(false);
 
-    if (updateError) {
+    if (updateError || birthdayError) {
       setError('Could not save your details. Please try again.');
       return;
     }
@@ -496,12 +515,16 @@ export default function AccountPage() {
         <GlassSurface radius={22} intensity={45} contentStyle={styles.formCard}>
           <Text style={styles.label}>Your details</Text>
 
+          {!!profile?.username && <DetailRow label="Username" value={`@${profile.username}`} />}
           <DetailRow label="Full name" value={profile?.full_name} />
           <DetailRow label="Mobile number" value={profile?.mobile_number} />
           <DetailRow label="Country" value={profile?.country} />
           <DetailRow label="State" value={profile?.state} />
           <DetailRow label="City" value={profile?.city} />
-          <DetailRow label="Occupation" value={occupationInfo(profile?.occupation)?.label} />
+          <DetailRow
+            label="Occupation"
+            value={occupationInfo(profile?.occupation) ? t(`occupations.${occupationInfo(profile?.occupation).labelKey}`) : null}
+          />
           {REQUIRES_SCHOOL.has(profile?.occupation) && (
             <DetailRow label="School name" value={profile?.school_name} />
           )}
@@ -517,6 +540,14 @@ export default function AccountPage() {
               value={TUTOR_STATUS_LABEL[profile?.tutor_status] || 'Pending verification'}
             />
           )}
+          <DetailRow
+            label="Birthday"
+            value={
+              profile?.date_of_birth
+                ? `${formatBirthday(profile.date_of_birth)} (${calculateAge(profile.date_of_birth)} yrs)`
+                : null
+            }
+          />
           <DetailRow label="Streak" value={String(streak ?? 0)} />
           <DetailRow label="Role" value={profile?.role} />
 
@@ -596,7 +627,10 @@ export default function AccountPage() {
             editable={!!form.stateCode}
           />
 
-          <DetailRow label="Occupation" value={occupationInfo(profile?.occupation)?.label} />
+          <DetailRow
+            label="Occupation"
+            value={occupationInfo(profile?.occupation) ? t(`occupations.${occupationInfo(profile?.occupation).labelKey}`) : null}
+          />
 
           {REQUIRES_SCHOOL.has(profile?.occupation) && (
             <>
@@ -643,6 +677,16 @@ export default function AccountPage() {
             />
           )}
 
+          <Text style={styles.label}>Birthday</Text>
+          <View style={styles.birthdayPickerRow}>
+            <BirthdayDatePicker
+              day={form.birthdayDate.day}
+              month={form.birthdayDate.month}
+              year={form.birthdayDate.year}
+              onChange={(birthdayDate) => setForm((f) => ({ ...f, birthdayDate }))}
+            />
+          </View>
+
           <DetailRow label="Streak" value={String(streak ?? 0)} />
           <DetailRow label="Role" value={profile?.role} />
 
@@ -668,6 +712,11 @@ export default function AccountPage() {
 
           {!!error && <Text style={styles.error}>{error}</Text>}
 
+          {/* Development affordance only — see lib/serverConfig.js. A release
+              build always uses its own baked-in backend, so there is nothing
+              here for a user to change (and exposing it would mean shipping
+              a way to point the app at an arbitrary host). */}
+          {SERVER_URL_OVERRIDE_ENABLED && (
           <View style={styles.serverZone}>
             <Text style={styles.serverLabel}>Server URL</Text>
             {editingServerUrl ? (
@@ -712,6 +761,7 @@ export default function AccountPage() {
               </View>
             )}
           </View>
+          )}
 
           <View style={styles.dangerZone}>
             {deleteStage === 'none' && (
@@ -896,6 +946,9 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     color: 'rgba(0,0,0,0.5)',
     marginBottom: 10,
+  },
+  birthdayPickerRow: {
+    marginBottom: 14,
   },
   presetGrid: {
     flexDirection: 'row',

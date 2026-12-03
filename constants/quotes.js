@@ -100,3 +100,12 @@ export const QUOTES = [
   { text: 'You can never cross the ocean until you have the courage to lose sight of the shore.', author: 'Christopher Columbus' },
   { text: 'What you do today can improve all your tomorrows.', author: 'Ralph Marston' },
 ];
+
+// Deterministic day-of-year rotation so the Home quote card and the daily
+// 6pm notification (lib/quoteNotifications.js) always agree on "today's
+// quote" without needing to share any state.
+export function quoteForDate(date = new Date()) {
+  const start = new Date(date.getFullYear(), 0, 0);
+  const dayOfYear = Math.floor((date - start) / 86400000);
+  return QUOTES[dayOfYear % QUOTES.length];
+}

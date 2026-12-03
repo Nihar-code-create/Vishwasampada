@@ -1,0 +1,405 @@
+.content-page {
+  padding: 36px 20px 60px;
+}
+
+.content-page__back {
+  margin-bottom: 20px;
+}
+
+.gallery-hint {
+  font-size: 0.85rem;
+  margin-top: 4px;
+}
+
+.gallery-stage-placeholder {
+  width: 100%;
+  height: min(70vh, 640px);
+  border-radius: var(--radius-lg);
+}
+
+.content-page__header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+
+.content-page__header h1 {
+  font-family: var(--font-display);
+  font-size: 2.2rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+/* The header's action row is a plain flex line. On a narrow screen the
+   search field plus the mods' two buttons overrun it, and that overflow
+   widens the document -- which on a phone grows the layout viewport to
+   match, scaling every position:fixed overlay (the dialogs included) past
+   the edge of the screen. Wrapping keeps the page exactly viewport-wide. */
+.content-page__header .row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.content-page__search {
+  min-width: 220px;
+  flex: 0 1 280px;
+}
+
+@media (max-width: 620px) {
+  .content-page__header {
+    align-items: stretch;
+  }
+
+  /* Search takes the full line; the buttons share the one below it. */
+  .content-page__search {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .content-page__header .row {
+    justify-content: flex-start;
+  }
+
+  .content-page__header .row .btn {
+    flex: 1 1 auto;
+  }
+}
+
+.content-page__search input {
+  width: 100%;
+}
+
+.content-page__empty {
+  text-align: center;
+  padding: 60px 20px;
+  color: var(--grey-500);
+}
+
+.content-page__error {
+  text-align: center;
+  padding: 40px 20px;
+  color: #ff8b8b;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.card:hover {
+  transform: translateY(-3px);
+  border-color: var(--accent-dim);
+}
+
+.card--clickable {
+  cursor: pointer;
+}
+
+/* The card a mod is holding. It stays in the grid and the others shuffle
+   around it (see useDragReorder) — lifting it off the surface is what
+   says "this one is the one moving". */
+.card--dragging {
+  transform: scale(1.04);
+  z-index: 5;
+  cursor: grabbing;
+  border-color: var(--accent);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+/* Equal specificity to .card:hover and declared after it, so the lift
+   doesn't fight the scale above while a card is held. */
+.card--dragging:hover {
+  transform: scale(1.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card--dragging {
+    transform: none;
+  }
+
+  .card--dragging:hover {
+    transform: none;
+  }
+}
+
+/* Mod-only line above the grid explaining the long-press. Quiet, because
+   it is addressed to the handful of people who can act on it. */
+.content-page__reorder-hint {
+  margin-bottom: 12px;
+  font-size: 0.78rem;
+  color: var(--grey-500);
+}
+
+.card--clickable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.card__media {
+  position: relative;
+}
+
+.card__badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.card__body {
+  padding: 14px 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.card__title {
+  font-size: 1rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.card__meta {
+  font-size: 0.8rem;
+  color: var(--grey-500);
+}
+
+.card__footer {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.card__price {
+  font-weight: 800;
+  color: var(--accent);
+}
+
+/* Books carry two independent prices — one to read, one to download the
+   PDF — so their footer stacks a labelled row per price instead of the
+   single bare figure every other card shows. */
+.card__footer--prices {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.card__price-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.82rem;
+}
+
+.card__price-label {
+  color: var(--grey-500);
+}
+
+/* Side by side, a label like "12 registered" and a button like
+   "Registered ✓" need more width than a phone has, and the button was
+   pushed past the card's edge. Below ~560px the footer stacks and the
+   action takes the full width along the bottom instead. */
+@media (max-width: 560px) {
+  .card__footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .card__footer > .btn,
+  .card__footer > a.btn {
+    width: 100%;
+    text-align: center;
+    justify-content: center;
+    touch-action: manipulation;
+  }
+}
+
+/* Shared by the mod "+ Upload" forms on Books/Videos/Gallery — same shape
+   as Shop.css's .shop-add-form, generalized since three more pages now
+   need the identical row/field layout instead of each defining its own
+   copy. */
+.admin-upload-form {
+  margin-bottom: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-upload-form__row {
+  gap: 14px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.admin-upload-form__row .field {
+  flex: 1;
+  min-width: 150px;
+}
+
+.admin-upload-form textarea,
+.admin-upload-form select {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  color: var(--grey-100);
+}
+
+.admin-upload-form textarea {
+  resize: vertical;
+}
+
+/* ---------------------------------------------------------------------
+   The same mod form, floated over the page instead of pushed in at the
+   top of it — used for editing, which is started from a dialog that could
+   be anywhere down the grid. Shares CreateBundleDialog.css's shape: a
+   scrim with a card that scrolls internally on a short screen.
+   --------------------------------------------------------------------- */
+.admin-form-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 410;
+  background: var(--scrim);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.admin-form-dialog__card {
+  position: relative;
+  width: 100%;
+  max-width: 620px;
+  padding: 26px 24px 22px;
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-block: auto;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
+/* Sticky rather than absolute so it stays reachable once a long form is
+   scrolled; the negative margin keeps it out of the column's flow. */
+.admin-form-dialog__close {
+  position: sticky;
+  top: 0;
+  align-self: flex-end;
+  margin-bottom: -30px;
+  z-index: 3;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--grey-300);
+  cursor: pointer;
+}
+
+.admin-form-dialog__title {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 400;
+  padding-right: 34px;
+}
+
+/* The outer card owns the bottom padding, and inputs have to be allowed
+   to shrink inside the rows they sit in. */
+.admin-form-dialog .admin-upload-form {
+  margin-bottom: 0;
+}
+
+.admin-form-dialog__card input,
+.admin-form-dialog__card select,
+.admin-form-dialog__card textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A <label> styled as a button wrapping a hidden file input — clicking
+   anywhere on it opens the native file picker, same effect as a real
+   button without needing a ref + .click(). */
+.gallery-upload-btn {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------
+   Book editions — the "Add language" rows on the upload/edit form. One
+   book, one price, one set of access rows; these only add a PDF and cover
+   in another language.
+   --------------------------------------------------------------------- */
+.book-editions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.book-editions__existing {
+  font-size: 0.8rem;
+  color: var(--grey-500);
+}
+
+/* Indented and ruled so a stack of these reads as a list belonging to the
+   form above, rather than as more top-level fields. Stacks rather than
+   sitting on one line because each edition carries its own description
+   under its language/cover/PDF row. */
+.book-editions__row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 12px;
+  border-left: 2px solid var(--glass-border);
+}
+
+.book-editions__row .admin-upload-form__row {
+  min-width: 0;
+}
+
+.book-editions__remove {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 0.78rem;
+  color: var(--grey-500);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.book-editions__remove:hover {
+  color: var(--grey-100);
+}
+
+.book-editions__add {
+  align-self: flex-start;
+  padding: 9px 16px;
+  font-size: 0.85rem;
+}
+
+.book-editions__add:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

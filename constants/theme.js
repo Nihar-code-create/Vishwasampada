@@ -47,11 +47,53 @@ export const RADIUS = {
   pill: 999,
 };
 
-export const FONTS = {
-  regular: 'NotoSans_400Regular',
-  medium: 'NotoSans_500Medium',
-  semiBold: 'NotoSans_600SemiBold',
-  bold: 'NotoSans_700Bold',
-  extraBold: 'NotoSans_800ExtraBold',
-  telugu: 'NotoSansTelugu_600SemiBold',
+// One weight map per script — a translated screen picks the right one via
+// useLanguage()'s `fonts` (keyed by each language's `fontKey` in
+// constants/languages.js) instead of the plain Latin FONTS below, which
+// everything not yet translated keeps using as-is.
+export const FONT_FAMILIES = {
+  latin: {
+    regular: 'NotoSans_400Regular',
+    medium: 'NotoSans_500Medium',
+    semiBold: 'NotoSans_600SemiBold',
+    bold: 'NotoSans_700Bold',
+    extraBold: 'NotoSans_800ExtraBold',
+  },
+  // No extraBold weight loaded for these four — nothing in the app renders
+  // fonts.extraBold for a translated string, so it just falls back to the
+  // bold file already loaded rather than pulling in a whole unused weight.
+  telugu: {
+    regular: 'NotoSansTelugu_400Regular',
+    medium: 'NotoSansTelugu_500Medium',
+    semiBold: 'NotoSansTelugu_600SemiBold',
+    bold: 'NotoSansTelugu_700Bold',
+    extraBold: 'NotoSansTelugu_700Bold',
+  },
+  devanagari: {
+    regular: 'NotoSansDevanagari_400Regular',
+    medium: 'NotoSansDevanagari_500Medium',
+    semiBold: 'NotoSansDevanagari_600SemiBold',
+    bold: 'NotoSansDevanagari_700Bold',
+    extraBold: 'NotoSansDevanagari_700Bold',
+  },
+  tamil: {
+    regular: 'NotoSansTamil_400Regular',
+    medium: 'NotoSansTamil_500Medium',
+    semiBold: 'NotoSansTamil_600SemiBold',
+    bold: 'NotoSansTamil_700Bold',
+    extraBold: 'NotoSansTamil_700Bold',
+  },
+  kannada: {
+    regular: 'NotoSansKannada_400Regular',
+    medium: 'NotoSansKannada_500Medium',
+    semiBold: 'NotoSansKannada_600SemiBold',
+    bold: 'NotoSansKannada_700Bold',
+    extraBold: 'NotoSansKannada_700Bold',
+  },
 };
+
+export function getFontFamilies(fontKey) {
+  return FONT_FAMILIES[fontKey] || FONT_FAMILIES.latin;
+}
+
+export const FONTS = FONT_FAMILIES.latin;

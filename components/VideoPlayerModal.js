@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, FONTS } from '../constants/theme';
@@ -46,6 +46,7 @@ export default function VideoPlayerModal({ clip, onClose }) {
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [seekFlash, setSeekFlash] = useState(null); // 'back' | 'forward' | null, brief visual feedback
+  const [frameRendered, setFrameRendered] = useState(false);
 
   const trackWidthRef = useRef(0);
   const dragStartRatioRef = useRef(0);
@@ -92,6 +93,7 @@ export default function VideoPlayerModal({ clip, onClose }) {
     setSpeed(1);
     setSpeedMenuOpen(false);
     setSeekFlash(null);
+    setFrameRendered(false);
   }, [clip?.url]);
 
   useEffect(() => {
@@ -110,6 +112,18 @@ export default function VideoPlayerModal({ clip, onClose }) {
   useEffect(() => {
     durationRef.current = duration;
   }, [duration]);
+
+  // Same staleness problem applies to `player` itself: useVideoPlayer hands
+  // back a new player instance (and releases the old one) whenever the
+  // source changes, i.e. every time a different clip is opened. The
+  // permanently-closed-over `player` from the first render would then be a
+  // released shared object by the time a later onPanResponderRelease fires,
+  // throwing "cannot use shared object that was already released". Reading
+  // the current player through a ref avoids that.
+  const playerRef = useRef(player);
+  useEffect(() => {
+    playerRef.current = player;
+  }, [player]);
 
   const panResponder = useRef(
     PanResponder.create({
@@ -130,7 +144,7 @@ export default function VideoPlayerModal({ clip, onClose }) {
         setDragRatio((ratio) => {
           if (ratio != null && durationRef.current > 0) {
             const target = ratio * durationRef.current;
-            player.currentTime = target;
+            playerRef.current.currentTime = target;
             setCurrentTime(target);
           }
           return null;
@@ -202,7 +216,20 @@ export default function VideoPlayerModal({ clip, onClose }) {
         </Text>
 
         <View style={styles.videoWrap} onLayout={(e) => (videoWidthRef.current = e.nativeEvent.layout.width)}>
-          <VideoView style={styles.video} player={player} nativeControls={false} contentFit="contain" />
+          <VideoView
+            style={styles.video}
+            player={player}
+            nativeControls={false}
+            contentFit="contain"
+            onFirstFrameRender={() => setFrameRendered(true)}
+          />
+
+          {/* Covers the blank/black player surface with the clip's own
+              thumbnail until the first decoded frame actually paints —
+              expo-video's VideoView has no posterSource of its own. */}
+          {!frameRendered && !!clip.thumbnailUrl && (
+            <Image source={{ uri: clip.thumbnailUrl }} style={styles.poster} resizeMode="contain" />
+          )}
 
           <View style={styles.tapZones} pointerEvents="box-none">
             <Pressable style={styles.tapZone} onPress={() => handleVideoTap('left')} />
@@ -299,6 +326,10 @@ const styles = StyleSheet.create({
   video: {
     width: '100%',
     height: '100%',
+  },
+  poster: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: '#000000',
   },
   tapZones: {
     ...StyleSheet.absoluteFillObject,

@@ -18,7 +18,7 @@ function to24Hour(hour12, period) {
 }
 
 // A plain +/- stepper for hour/minute/AM-PM — no new date-picker dependency,
-// a custom-built numeric UI instead.
+// same custom-built-numeric-UI approach as DailyLimitPicker.
 export default function TimeStepper({ label, hour, minute, onChange }) {
   const { hour12, period } = to12Hour(hour);
 

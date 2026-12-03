@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Vishwasampada — background templates</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+/* ============================================================
+   Shared foundation for all three templates.
+
+   Claude-ish palette: warm paper and ink rather than pure black
+   and white, one clay accent instead of the lime, and depth that
+   comes from soft neutral shadow -- there is no coloured bloom
+   anywhere in this file.
+   ============================================================ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --serif: 'Instrument Serif', Georgia, serif;
+  --sans: 'Manrope', -apple-system, 'Segoe UI', sans-serif;
+  --r-sm: 10px; --r-md: 16px; --r-lg: 24px; --r-xl: 32px; --r-pill: 999px;
+}
+
+/* ---- dark ("ink") ---- */
+.mode-dark {
+  --bg: #1A1917;
+  --bg-deep: #121110;
+  --surface: rgba(255, 255, 255, 0.045);
+  --surface-strong: rgba(255, 255, 255, 0.085);
+  --line: rgba(255, 255, 255, 0.11);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --ink: #F2EFE7;
+  --ink-dim: #CFCAC0;
+  --muted: #9B978E;
+  --accent: #D97757;
+  --accent-ink: #1A1917;
+  --accent-soft: rgba(217, 119, 87, 0.16);
+  --inset-hi: rgba(255, 255, 255, 0.07);
+  --drop: 0 24px 60px -24px rgba(0, 0, 0, 0.75);
+}
+
+/* ---- light ("paper") ---- */
+.mode-light {
+  --bg: #F3EFE7;
+  --bg-deep: #E9E4D9;
+  --surface: rgba(255, 255, 255, 0.66);
+  --surface-strong: rgba(255, 255, 255, 0.86);
+  --line: rgba(26, 25, 23, 0.10);
+  --line-strong: rgba(26, 25, 23, 0.18);
+  --ink: #1F1E1C;
+  --ink-dim: #46443F;
+  --muted: #6E6B64;
+  --accent: #BE5A35;
+  --accent-ink: #FFFFFF;
+  --accent-soft: rgba(190, 90, 53, 0.12);
+  --inset-hi: rgba(255, 255, 255, 0.85);
+  --drop: 0 20px 44px -22px rgba(60, 50, 38, 0.38);
+}
+
+body { font-family: var(--sans); background: #0E0D0C; color: #fff; }
+
+/* ---- fluid glass, kept ---- */
+.glass {
+  background: var(--surface);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: inset 0 1px 0 var(--inset-hi), var(--drop);
+}
+
+/* ============================================================
+   The three inner-page backgrounds
+   ============================================================ */
+
+/* A — Still Chrome: the real shader, frozen and dimmed. */
+.bg-A {
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(var(--veil), var(--veil)),
+    url('arcs-plate.png');
+  background-size: cover, cover;
+  background-position: center, center;
+}
+.mode-dark  .bg-A { --veil: rgba(26, 25, 23, 0.72); }
+/* On paper the black chrome is inverted to a pale graphite so it reads
+   as embossed paper rather than a hole cut in the page. */
+.mode-light .bg-A {
+  --veil: rgba(243, 239, 231, 0.80);
+  background-blend-mode: normal, luminosity;
+  filter: invert(1) hue-rotate(180deg);
+}
+.mode-light .bg-A > * { filter: invert(1) hue-rotate(180deg); }
+
+/* B — Brushed Satin: pure CSS, no WebGL on inner pages at all. */
+.bg-B {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(60% 50% at 78% 8%, var(--accent-soft), transparent 70%),
+    radial-gradient(70% 60% at 10% 100%, var(--sheen-warm), transparent 72%),
+    repeating-linear-gradient(104deg, var(--grain-a) 0 2px, var(--grain-b) 2px 5px);
+}
+.mode-dark  .bg-B { --sheen-warm: rgba(255, 255, 255, 0.05); --grain-a: rgba(255,255,255,0.016); --grain-b: rgba(0,0,0,0.016); }
+.mode-light .bg-B { --sheen-warm: rgba(255, 255, 255, 0.70); --grain-a: rgba(255,255,255,0.45); --grain-b: rgba(26,25,23,0.012); }
+
+/* C — Paper & Arc: one huge soft sweep echoing the rings' geometry. */
+.bg-C {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(135% 105% at 118% 118%, transparent 33%, var(--ring2) 37%, var(--ring1) 41%, transparent 44%),
+    radial-gradient(135% 105% at 118% 118%, transparent 47%, var(--ring2) 51%, var(--ring1) 55%, transparent 58%),
+    radial-gradient(135% 105% at 118% 118%, transparent 62%, var(--ring2) 66%, var(--ring1) 70%, transparent 74%),
+    radial-gradient(95% 75% at 88% 100%, var(--glowC), transparent 66%),
+    linear-gradient(160deg, var(--bg-deep), var(--bg) 55%);
+}
+.mode-dark  .bg-C { --ring1: rgba(255,255,255,0.035); --ring2: rgba(255,255,255,0.13); --glowC: rgba(217,119,87,0.14); }
+.mode-light .bg-C { --ring1: rgba(26,25,23,0.03); --ring2: rgba(26,25,23,0.10); --glowC: rgba(190,90,53,0.10); }
+
+/* Home hero: the live arcs. On paper it is a contained plate rather than
+   full bleed, because black chrome edge-to-edge fights a light page. */
+.hero-plate {
+  position: relative;
+  overflow: hidden;
+  background: #000 url('arcs-plate.png') center/cover;
+}
+.mode-light .hero-plate { border-radius: var(--r-xl); border: 1px solid var(--line); }
+
+/* ============================================================
+   Page furniture
+   ============================================================ */
+.frame { padding: 26px; }
+.mode-label {
+  font-size: 11px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 12px; display: flex; align-items: center; gap: 8px;
+}
+.mode-label::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+
+.screen { border-radius: var(--r-xl); overflow: hidden; border: 1px solid var(--line); margin-bottom: 20px; }
+
+.bar {
+  display: flex; align-items: center; gap: 14px; padding: 13px 20px;
+  background: var(--surface); backdrop-filter: blur(22px) saturate(150%);
+  border-bottom: 1px solid var(--line);
+}
+.mark { width: 26px; height: 26px; border-radius: 8px; background: var(--accent); display: grid; place-items: center;
+  color: var(--accent-ink); font-weight: 800; font-size: 12px; }
+.wordmark { font-family: var(--serif); font-size: 19px; color: var(--ink); letter-spacing: 0.01em; }
+.bar nav { display: flex; gap: 20px; margin-left: 12px; }
+.bar nav a { font-size: 13px; color: var(--muted); text-decoration: none; font-weight: 600; }
+.bar nav a.on { color: var(--ink); }
+.bar .right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+.btn {
+  font-family: var(--sans); font-size: 13px; font-weight: 700; border-radius: var(--r-pill);
+  padding: 9px 18px; border: 1px solid transparent; cursor: pointer; white-space: nowrap;
+}
+/* No bloom: the primary button reads as a solid object with a soft, neutral
+   contact shadow -- the single biggest change from the neon look. */
+.btn-primary { background: var(--accent); color: var(--accent-ink); box-shadow: 0 6px 16px -6px rgba(0,0,0,0.5); }
+.btn-ghost { background: var(--surface-strong); color: var(--ink); border-color: var(--line-strong); }
+
+.body { padding: 26px 24px 30px; }
+.eyebrow { font-size: 10px; font-weight: 800; letter-spacing: 0.18em; text-transform: uppercase; color: var(--accent); }
+h1.display { font-family: var(--serif); font-weight: 400; font-size: 42px; line-height: 1.06; color: var(--ink); margin: 10px 0 8px; letter-spacing: -0.01em; }
+h2.sec { font-family: var(--serif); font-weight: 400; font-size: 25px; color: var(--ink); margin-bottom: 14px; }
+p.lede { font-size: 13.5px; line-height: 1.6; color: var(--ink-dim); max-width: 46ch; }
+.quote { font-family: var(--serif); font-style: italic; font-size: 17px; color: var(--accent); margin-top: 10px; }
+
+.chips { display: flex; gap: 8px; margin: 0 0 18px; flex-wrap: wrap; }
+.chip {
+  font-size: 12px; font-weight: 600; padding: 7px 14px; border-radius: var(--r-sm);
+  background: var(--surface); border: 1px solid var(--line); color: var(--muted);
+}
+.chip.on { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.card { border-radius: var(--r-md); overflow: hidden; }
+.card .cover { height: 104px; background: linear-gradient(145deg, var(--line-strong), var(--line)); }
+.card .meta { padding: 11px 13px 14px; }
+.card .t { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+.card .s { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.price { font-size: 13px; font-weight: 800; color: var(--accent); margin-top: 7px; }
+
+/* bundle card with the fanned covers, restyled */
+.bundle { display: flex; gap: 16px; align-items: center; padding: 15px 17px; border-radius: var(--r-lg); margin-top: 16px; }
+.fan { position: relative; width: 112px; height: 82px; flex: none; border-radius: var(--r-md);
+  background: linear-gradient(160deg, var(--surface-strong), transparent); border: 1px solid var(--line); overflow: hidden; }
+.fan i { position: absolute; left: 50%; bottom: -5px; width: 44px; height: 60px; margin-left: -22px; border-radius: 5px;
+  background: linear-gradient(150deg, var(--line-strong), var(--line)); border: 1px solid var(--line-strong);
+  transform-origin: 50% 100%; box-shadow: 0 5px 12px rgba(0,0,0,0.3); }
+.fan i:nth-child(1) { transform: rotate(-19deg); }
+.fan i:nth-child(3) { transform: rotate(19deg); }
+.was { text-decoration: line-through; color: var(--muted); font-size: 12px; }
+.now { color: var(--accent); font-weight: 800; font-size: 17px; margin-left: 7px; }
+
+.footnote { font-size: 11px; color: var(--muted); margin-top: 10px; }
+.tag { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--accent); background: var(--accent-soft); border-radius: var(--r-pill); padding: 4px 10px; }
+
+/* two-column compare shell */
+.sheet { display: grid; grid-template-columns: 1fr 1fr; }
+.col { min-width: 0; }
+.col.mode-dark { background: #121110; }
+.col.mode-light { background: #E9E4D9; }
+.title-strip { padding: 20px 26px 0; }
+.title-strip h3 { font-family: var(--serif); font-weight: 400; font-size: 23px; color: var(--ink); }
+.title-strip p { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="sheet" id="sheet"></div>
+
+<script>
+const TEMPLATES = {
+  A: { name: 'Template A — Still Chrome',
+       blurb: 'Inner pages keep the real shader, frozen on one frame and dimmed behind a veil. Literally the same material as the home page, just quiet. On paper it is inverted to a pale graphite emboss.' },
+  B: { name: 'Template B — Brushed Satin',
+       blurb: 'Inner pages drop WebGL entirely: a fine diagonal satin grain, one broad clay light, pure CSS. Cheapest on battery and the calmest behind dense content.' },
+  C: { name: 'Template C — Paper & Arc',
+       blurb: 'Inner pages echo the ring geometry as three enormous soft arcs sweeping off the lower-right corner. The most editorial of the three, and the furthest from the hero.' },
+};
+
+const params = new URLSearchParams(location.search);
+const key = params.get('t') || 'A';
+const T = TEMPLATES[key];
+
+function column(mode) {
+  return `
+  <div class="col mode-${mode}">
+    <div class="title-strip">
+      <h3>${T.name}</h3>
+      <p>${T.blurb}</p>
+    </div>
+    <div class="frame">
+      <div class="mode-label">${mode === 'dark' ? 'Dark · ink' : 'Light · paper'}</div>
+
+      <!-- HOME -->
+      <div class="screen">
+        <div class="hero-plate" style="padding:0">
+          <div class="bar" style="background:rgba(255,255,255,0.06);border-color:rgba(255,255,255,0.12)">
+            <span class="mark">VS</span>
+            <span class="wordmark" style="color:#F2EFE7">Vishwasampada</span>
+            <nav><a class="on" style="color:#F2EFE7">Home</a><a style="color:#B9B5AC">Books</a><a style="color:#B9B5AC">Videos</a></nav>
+            <span class="right"><button class="btn btn-primary">Sign in</button></span>
+          </div>
+          <div class="body" style="padding:30px 24px 36px">
+            <span class="tag">Home</span>
+            <h1 class="display" style="color:#F6F3EC">Vishwasampada<br/>Welfare Foundation</h1>
+            <p class="quote">"యద్భావం తద్భవతి"</p>
+            <p class="lede" style="color:#CFCAC0;margin-top:10px">Holistic education and compassionate community service — built on self-awareness, moral values and emotional balance.</p>
+            <div style="display:flex;gap:9px;margin-top:18px">
+              <button class="btn btn-primary">Explore programmes</button>
+              <button class="btn btn-ghost" style="background:rgba(255,255,255,0.10);color:#F2EFE7;border-color:rgba(255,255,255,0.2)">Our services</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- INNER PAGE -->
+      <div class="screen bg-${key}">
+        <div class="bar">
+          <span class="mark">VS</span>
+          <span class="wordmark">Vishwasampada</span>
+          <nav><a>Home</a><a class="on">Books</a><a>Videos</a></nav>
+          <span class="right"><button class="btn btn-ghost">Account</button></span>
+        </div>
+        <div class="body">
+          <span class="eyebrow">Library</span>
+          <h2 class="sec" style="margin-top:6px">Read E-Books</h2>
+          <div class="chips">
+            <span class="chip on">All</span><span class="chip">Bundles</span>
+            <span class="chip">Vedic Maths</span><span class="chip">Yoga</span><span class="chip">Parenting</span>
+          </div>
+          <div class="grid">
+            <div class="glass card"><div class="cover"></div><div class="meta"><div class="t">Mind Mapping</div><div class="s">Vedic Maths · English</div><div class="price">₹120</div></div></div>
+            <div class="glass card"><div class="cover"></div><div class="meta"><div class="t">Inner Balance</div><div class="s">Yoga · English</div><div class="price">Free</div></div></div>
+            <div class="glass card"><div class="cover"></div><div class="meta"><div class="t">Art of Parenting</div><div class="s">Parenting · Telugu</div><div class="price">₹199</div></div></div>
+          </div>
+          <div class="glass bundle">
+            <div class="fan"><i></i><i></i><i></i></div>
+            <div>
+              <div style="font-size:14.5px;font-weight:700;color:var(--ink)">Starter Pack</div>
+              <div style="margin-top:4px"><span class="was">₹360</span><span class="now">₹199</span></div>
+              <div class="s" style="font-size:11.5px;color:var(--muted);margin-top:3px">4 books in this bundle</div>
+            </div>
+            <button class="btn btn-primary" style="margin-left:auto">Buy bundle</button>
+          </div>
+          <p class="footnote">Fluid glass retained · no neon bloom · clay accent replaces lime</p>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+document.getElementById('sheet').innerHTML = column('light') + column('dark');
+</script>
+</body>
+</html>

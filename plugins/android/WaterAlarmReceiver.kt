@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import java.util.Calendar
 
 /**
@@ -81,14 +82,42 @@ class WaterAlarmReceiver : BroadcastReceiver() {
       )
     }
 
+    // Android 12+ gates setAlarmClock/setExact* behind the user-granted
+    // "Alarms & reminders" special access, and from Android 13 (targetSdk
+    // 33+) that access is NOT granted on install — so on a fresh install
+    // this is the normal state, not an edge case. Calling setAlarmClock
+    // without it throws SecurityException, which in a BroadcastReceiver
+    // (including WaterAlarmBootReceiver, on every boot) crashes the app.
+    fun canScheduleExact(context: Context): Boolean {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+      val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+      return alarmManager.canScheduleExactAlarms()
+    }
+
     fun scheduleNext(context: Context, id: Int, hour: Int, minute: Int, amountMl: Int) {
       val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
       val triggerAt = nextTriggerMillis(hour, minute)
       val operation = firePendingIntent(context, id, hour, minute, amountMl)
-      alarmManager.setAlarmClock(
-        AlarmManager.AlarmClockInfo(triggerAt, showPendingIntent(context)),
-        operation
-      )
+
+      // Without exact-alarm access, degrade to an inexact wake-up instead
+      // of not scheduling at all: the reminder still fires, just within
+      // Doze's batching window rather than on the exact minute. This is
+      // what lib/waterReminders.js's comment already claimed happened.
+      if (!canScheduleExact(context)) {
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, operation)
+        return
+      }
+
+      // Still guarded: the grant can be revoked between the check above and
+      // this call, and some OEM builds throw here regardless.
+      try {
+        alarmManager.setAlarmClock(
+          AlarmManager.AlarmClockInfo(triggerAt, showPendingIntent(context)),
+          operation
+        )
+      } catch (e: SecurityException) {
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, operation)
+      }
     }
 
     fun cancel(context: Context, id: Int) {

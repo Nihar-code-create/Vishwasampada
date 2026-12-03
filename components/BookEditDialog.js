@@ -18,7 +18,7 @@ import GlassSurface from './GlassSurface';
 import CircularProgress from './CircularProgress';
 import { COLORS, FONTS } from '../constants/theme';
 import { BOOK_LANGUAGES } from '../constants/languages';
-import { presignAndUploadFile, updateBook } from '../lib/books';
+import { fetchBookCategories, presignAndUploadFile, updateBook } from '../lib/books';
 
 async function pickCoverAsset() {
   let ImagePicker;
@@ -51,8 +51,12 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
   const [description, setDescription] = useState('');
   const [language, setLanguage] = useState('');
   const [languageOpen, setLanguageOpen] = useState(false);
+  const [category, setCategory] = useState('');
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [categories, setCategories] = useState([]);
   const [isFree, setIsFree] = useState(true);
   const [price, setPrice] = useState('');
+  const [downloadPrice, setDownloadPrice] = useState('');
 
   const [coverPreview, setCoverPreview] = useState(null);
   const [coverKey, setCoverKey] = useState(null);
@@ -63,13 +67,20 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    fetchBookCategories().then(({ categories: list }) => setCategories(list));
+  }, []);
+
+  useEffect(() => {
     if (visible && book) {
       setTitle(book.title ?? '');
       setDescription(book.description ?? '');
       setLanguage(book.language ?? '');
       setLanguageOpen(false);
+      setCategory(book.category ?? '');
+      setCategoryOpen(false);
       setIsFree(!!book.isFree);
       setPrice(book.price != null ? String(book.price) : '');
+      setDownloadPrice(book.downloadPrice != null ? String(book.downloadPrice) : '');
       setCoverPreview(book.coverUrl ?? null);
       setCoverKey(null);
       setCoverProgress(null);
@@ -122,6 +133,14 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
         return;
       }
     }
+    let downloadPriceValue = null;
+    if (downloadPrice.trim()) {
+      downloadPriceValue = Number(downloadPrice);
+      if (!Number.isFinite(downloadPriceValue) || downloadPriceValue <= 0) {
+        setError('Enter a valid download price, or leave it blank.');
+        return;
+      }
+    }
     if (coverProgress !== null) {
       setError('Please wait for the cover to finish uploading.');
       return;
@@ -132,8 +151,10 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
       title: trimmedTitle,
       description: description.trim(),
       language,
+      category: category.trim(),
       isFree,
       price: priceValue,
+      downloadPrice: downloadPriceValue,
       coverKey: coverKey ?? undefined,
     });
     setSaving(false);
@@ -178,7 +199,7 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
                 placeholderTextColor="rgba(0,0,0,0.4)"
                 value={title}
                 onChangeText={setTitle}
-                onFocus={() => setLanguageOpen(false)}
+                onFocus={() => { setLanguageOpen(false); setCategoryOpen(false); }}
               />
 
               <TextInput
@@ -188,7 +209,7 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
                 multiline
                 value={description}
                 onChangeText={setDescription}
-                onFocus={() => setLanguageOpen(false)}
+                onFocus={() => { setLanguageOpen(false); setCategoryOpen(false); }}
               />
 
               <View style={styles.languageField}>
@@ -215,6 +236,43 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
                           <Text style={styles.suggestionText}>{lang}</Text>
                         </Pressable>
                       ))}
+                    </ScrollView>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.languageField}>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Category (e.g. Educational, Motivational, Story)"
+                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  value={category}
+                  onChangeText={(text) => {
+                    setCategory(text);
+                    setCategoryOpen(true);
+                  }}
+                  onFocus={() => {
+                    setLanguageOpen(false);
+                    setCategoryOpen(true);
+                  }}
+                />
+                {categoryOpen && categories.length > 0 && (
+                  <View style={styles.suggestions}>
+                    <ScrollView style={styles.languageList} keyboardShouldPersistTaps="handled">
+                      {categories
+                        .filter((c) => c.toLowerCase().includes(category.trim().toLowerCase()))
+                        .map((c) => (
+                          <Pressable
+                            key={c}
+                            style={styles.suggestionRow}
+                            onPress={() => {
+                              setCategory(c);
+                              setCategoryOpen(false);
+                            }}
+                          >
+                            <Text style={styles.suggestionText}>{c}</Text>
+                          </Pressable>
+                        ))}
                     </ScrollView>
                   </View>
                 )}
@@ -249,9 +307,19 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
                   keyboardType="decimal-pad"
                   value={price}
                   onChangeText={setPrice}
-                  onFocus={() => setLanguageOpen(false)}
+                  onFocus={() => { setLanguageOpen(false); setCategoryOpen(false); }}
                 />
               )}
+
+              <TextInput
+                style={styles.input}
+                placeholder="Download price (₹) — leave blank to not allow downloads"
+                placeholderTextColor="rgba(0,0,0,0.4)"
+                keyboardType="decimal-pad"
+                value={downloadPrice}
+                onChangeText={setDownloadPrice}
+                onFocus={() => { setLanguageOpen(false); setCategoryOpen(false); }}
+              />
 
               <Pressable style={styles.coverPicker} onPress={handlePickCover} disabled={pickingCover || coverProgress !== null}>
                 <View style={styles.coverThumb}>

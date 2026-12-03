@@ -10,6 +10,7 @@ const GAMES = [
   { key: 'vedicmaths', title: 'Quick Math', image: require('../assets/games/vedicmaths.png') },
   { key: 'memorycards', title: 'Memory Cards', image: require('../assets/games/memorycards.png') },
   { key: 'wordscramble', title: 'Word Scramble', image: require('../assets/games/wordscramble.png') },
+  { key: 'patternflash', title: 'Pattern Flash', image: require('../assets/games/patternflash.png') },
 ];
 
 const CONTENT_MAX_WIDTH = 640;

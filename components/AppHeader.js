@@ -8,14 +8,15 @@ import StreakCard from './StreakCard';
 import GiveUpdateDialog from './GiveUpdateDialog';
 import { COLORS, FONTS } from '../constants/theme';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 
 const logo = require('../assets/vishwasampada-logo.png');
 
-function greetingWord() {
+function greetingKey() {
   const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
+  if (hour < 12) return 'home.goodMorning';
+  if (hour < 17) return 'home.goodAfternoon';
+  return 'home.goodEvening';
 }
 
 // The Home top row — brand mark + hamburger, floating directly on the fluid
@@ -37,13 +38,14 @@ export function HomeHeader({ onMenu }) {
 // not part of the fixed header.
 export function HomeGreeting() {
   const { user, profile, isAdmin } = useAuth();
+  const { t, fonts } = useLanguage();
   const name = user ? profile?.fullName : null;
   const [giveUpdateOpen, setGiveUpdateOpen] = useState(false);
 
   return (
     <View style={styles.greetingRow}>
       <View style={styles.greetingText}>
-        <Text style={styles.greetingLine}>{greetingWord()}</Text>
+        <Text style={[styles.greetingLine, { fontFamily: fonts.regular }]}>{t(greetingKey())}</Text>
         {!!name && (
           <Text style={styles.nameLine} numberOfLines={1}>
             {name}
@@ -55,8 +57,8 @@ export function HomeGreeting() {
       {isAdmin && (
         <Pressable style={styles.giveUpdateButton} onPress={() => setGiveUpdateOpen(true)}>
           <Ionicons name="cloud-upload-outline" size={16} color={COLORS.ink} />
-          <Text style={styles.giveUpdateText} numberOfLines={1}>
-            Give an Update
+          <Text style={[styles.giveUpdateText, { fontFamily: fonts.semiBold }]} numberOfLines={1}>
+            {t('home.giveUpdate')}
           </Text>
         </Pressable>
       )}
@@ -70,10 +72,11 @@ export function HomeGreeting() {
 // go back to; menu always on the right.
 export function PageHeader({ title, canGoBack, onBack, onMenu }) {
   const insets = useSafeAreaInsets();
+  const { fonts } = useLanguage();
   return (
     <View style={[styles.row, { paddingTop: insets.top + 10, paddingBottom: 10 }]}>
       {canGoBack ? <BackButton onPress={onBack} /> : <View style={styles.spacer} />}
-      <Text style={styles.barTitle} numberOfLines={1}>
+      <Text style={[styles.barTitle, { fontFamily: fonts.bold }]} numberOfLines={1}>
         {title}
       </Text>
       <HamburgerButton onPress={onMenu} />

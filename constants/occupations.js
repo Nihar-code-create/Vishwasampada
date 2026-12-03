@@ -1,9 +1,13 @@
+// `labelKey` is the suffix after "occupations." in each translation
+// dictionary (lib/translations/*.js) — AuthModal reads the label via
+// t(`occupations.${labelKey}`) instead of a static string here.
 export const OCCUPATIONS = [
-  { key: 'teacher', label: 'Teacher' },
-  { key: 'student', label: 'Student' },
-  { key: 'school_staff', label: 'School Staff' },
-  { key: 'cap_tutor', label: 'CAP Tutor' },
-  { key: 'other', label: 'Other Occupation' },
+  { key: 'teacher', labelKey: 'teacher' },
+  { key: 'student', labelKey: 'student' },
+  { key: 'school_staff', labelKey: 'schoolStaff' },
+  { key: 'cap_tutor', labelKey: 'capTutor' },
+  { key: 'school_director', labelKey: 'schoolDirector' },
+  { key: 'other', labelKey: 'other' },
 ];
 
 export function occupationInfo(occupation) {
@@ -12,4 +16,4 @@ export function occupationInfo(occupation) {
 }
 
 // Occupations that require a school name at sign-up.
-export const REQUIRES_SCHOOL = new Set(['teacher', 'student', 'school_staff']);
+export const REQUIRES_SCHOOL = new Set(['teacher', 'student', 'school_staff', 'school_director']);

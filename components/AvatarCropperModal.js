@@ -10,7 +10,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import { FONTS } from '../constants/theme';
 
@@ -152,7 +152,11 @@ export default function AvatarCropperModal({ visible, uri, onCancel, onCropped }
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onCancel}>
-      <View style={styles.root}>
+      {/* RN's Modal mounts its content on a separate native surface that
+          the app-level GestureHandlerRootView (in App.js) doesn't cover,
+          so the GestureDetector below needs its own root here or pan/pinch
+          never register inside this modal. */}
+      <GestureHandlerRootView style={styles.root}>
         <Text style={styles.title}>Adjust your picture</Text>
         <Text style={styles.hint}>Drag to reposition, pinch to zoom</Text>
 
@@ -188,7 +192,7 @@ export default function AvatarCropperModal({ visible, uri, onCancel, onCropped }
             )}
           </Pressable>
         </View>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

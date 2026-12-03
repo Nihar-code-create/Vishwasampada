@@ -1,0 +1,775 @@
+/* The reader is a lit room, not a page of the site: it keeps the Book
+   Reader mockup's own fixed dark palette regardless of the visitor's
+   light/dark choice, because a book's paper only reads as paper against
+   something darker than itself. Same decision as the native app's
+   PDFViewerModal, which is hard-coded to #1a1710. */
+.bookreader {
+  position: fixed;
+  inset: 0;
+  /* Above Lightbox (400), which is otherwise the topmost surface. */
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  background: #14120f;
+  color: #f3eee4;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: bookreader-in 0.22s ease;
+}
+
+@keyframes bookreader-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bookreader__glow {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: min(1200px, 120vw);
+  height: min(760px, 110vh);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 228, 180, 0.1), rgba(255, 228, 180, 0));
+  pointer-events: none;
+}
+
+/* ---- top bar ---- */
+.bookreader__bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px clamp(16px, 3vw, 48px);
+}
+
+.bookreader__brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 0;
+  color: #e9d9b0;
+  font-weight: 600;
+  font-size: 0.94rem;
+  letter-spacing: 0.02em;
+}
+
+.bookreader__brand svg {
+  flex: none;
+}
+
+.bookreader__titles {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  text-align: center;
+}
+
+.bookreader__title {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.12rem;
+  max-width: 44vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bookreader__subtitle {
+  font-size: 0.75rem;
+  color: #b3aa98;
+}
+
+.bookreader__bar-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex: 1 1 0;
+}
+
+.bookreader__pill {
+  font-size: 0.8rem;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #e4ddcf;
+  white-space: nowrap;
+}
+
+/* ---- stage ---- */
+.bookreader__stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bookreader__status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  color: #cfc6b4;
+  font-size: 0.9rem;
+}
+
+.bookreader__spinner {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 3px solid rgba(233, 217, 176, 0.22);
+  border-top-color: #e9d9b0;
+  animation: bookreader-spin 0.8s linear infinite;
+}
+
+@keyframes bookreader-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.bookreader__error {
+  color: #f0a08a;
+  max-width: 30ch;
+  text-align: center;
+}
+
+.bookreader__status-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.bookreader__retry {
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3eee4;
+  cursor: pointer;
+}
+
+/* The open spread, the closed cover and the closed back board are all
+   centred on the stage — that is what the book's own translateX is for —
+   so the shadow only ever changes width, never position. */
+.bookreader__shadow {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  filter: blur(24px);
+  pointer-events: none;
+  transition: width 0.9s cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+
+/* The window onto the book. Its padding is the room a leaf needs to lift
+   out of the page under the perspective; the matching negative margin
+   keeps that room from changing where the book sits on the stage. Only
+   single-page mode actually switches overflow on (set inline), and it
+   clips horizontally alone thanks to that same padding. */
+.bookreader__clip {
+  position: relative;
+  box-sizing: content-box;
+  padding: 90px 0;
+  margin: -90px 0;
+}
+
+/* Perspective lives here and nowhere else: every leaf shares this one
+   vanishing point, which is what makes them read as one book rather than
+   as a stack of independently rotating cards. */
+.bookreader__perspective {
+  position: absolute;
+  top: 90px;
+  perspective: 2200px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.bookreader__perspective:active {
+  cursor: grabbing;
+}
+
+.bookreader__book {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+/* Deliberately no `filter` on the leaf: a filter forces transform-style
+   back to flat, which would stop the two faces from being two sides of
+   one sheet and leave the back face permanently hidden. */
+.bookreader__leaf {
+  position: absolute;
+  top: 0;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+}
+
+.bookreader__face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.bookreader__face--front {
+  border-radius: 3px 12px 12px 3px;
+}
+
+/* The back of the sheet, pre-rotated so it faces the other way; with
+   backface-visibility on both, exactly one of the pair is ever visible. */
+.bookreader__face--back {
+  transform: rotateY(180deg);
+  border-radius: 12px 3px 3px 12px;
+}
+
+.bookreader__shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* ---- pages ---- */
+.bookreader__page {
+  position: absolute;
+  inset: 0;
+  background: #fbf8f1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The gutter shadow falls toward the spine, which is the left edge on a
+   recto and the right edge on a verso. */
+.bookreader__page--front {
+  box-shadow:
+    inset 24px 0 30px -22px rgba(60, 45, 20, 0.45),
+    inset -1px 0 0 #e6dfcf;
+}
+
+.bookreader__page--back {
+  box-shadow:
+    inset -24px 0 30px -22px rgba(60, 45, 20, 0.45),
+    inset 1px 0 0 #e6dfcf;
+}
+
+.bookreader__page img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.bookreader__pagenum {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  color: #8c8270;
+  align-self: flex-end;
+  padding-bottom: 26px;
+}
+
+.bookreader__endpaper {
+  position: absolute;
+  inset: 0;
+  background: #e9e1cf;
+}
+
+.bookreader__endpaper--back {
+  box-shadow: inset -24px 0 30px -22px rgba(60, 45, 20, 0.45);
+}
+
+.bookreader__endpaper--front {
+  box-shadow: inset 24px 0 30px -22px rgba(60, 45, 20, 0.45);
+}
+
+/* ---- covers ---- */
+.bookreader__cover {
+  position: absolute;
+  inset: 0;
+  background: #1f3b35;
+  box-shadow:
+    inset 10px 0 18px -6px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(24px, 8%, 48px) clamp(20px, 7%, 40px);
+  text-align: center;
+}
+
+.bookreader__cover--art {
+  padding: 0;
+  background: #14120f;
+}
+
+.bookreader__cover--art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* The board's inner edge, so a flat cover photo still reads as something
+   hinged rather than as a sticker on the stage. */
+.bookreader__cover-hinge {
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 14px 0 22px -8px rgba(0, 0, 0, 0.6),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.bookreader__cover-rule {
+  position: absolute;
+  inset: 22px 22px 22px 30px;
+  border: 1px solid rgba(217, 181, 106, 0.65);
+  border-radius: 4px;
+}
+
+.bookreader__cover-rule--inner {
+  inset: 28px 28px 28px 36px;
+  border-color: rgba(217, 181, 106, 0.3);
+  border-radius: 2px;
+}
+
+.bookreader__cover-rule--back {
+  inset: 22px 30px 22px 22px;
+  border-color: rgba(217, 181, 106, 0.5);
+}
+
+.bookreader__cover-title {
+  margin-top: 28px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(1.3rem, 2.4vw, 2.3rem);
+  line-height: 1.1;
+  color: #ebd39c;
+}
+
+.bookreader__cover-divider {
+  width: 48px;
+  height: 1px;
+  background: #d9b56a;
+  margin: 22px 0;
+}
+
+.bookreader__cover-byline {
+  font-size: 0.74rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #d9c9a2;
+}
+
+.bookreader__cover-mark {
+  position: absolute;
+  bottom: 44px;
+  font-size: 0.62rem;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: rgba(217, 181, 106, 0.75);
+}
+
+.bookreader__backcover {
+  position: absolute;
+  inset: 0;
+  background: #1f3b35;
+  box-shadow: inset -10px 0 18px -6px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: clamp(24px, 9%, 48px);
+  text-align: center;
+}
+
+.bookreader__backcover p {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.94rem;
+  line-height: 1.6;
+  color: #d9c9a2;
+  max-width: 28ch;
+  /* A long description must not push the imprint off the board. */
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 10;
+}
+
+.bookreader__backcover-mark {
+  font-size: 0.62rem;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: rgba(217, 181, 106, 0.75);
+}
+
+.bookreader__opening {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.8rem;
+  color: #cfc6b4;
+  pointer-events: none;
+}
+
+.bookreader__opening .bookreader__spinner {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+}
+
+/* ---- swipe hint ---- */
+.bookreader__hint {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.8rem;
+  color: #cfc6b4;
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+}
+
+.bookreader__nudge {
+  animation: bookreader-nudge 2.4s ease-in-out infinite;
+}
+
+@keyframes bookreader-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(-10px);
+  }
+}
+
+/* ---- controls ---- */
+.bookreader__controls {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(12px, 2vw, 24px);
+  padding: 0 clamp(16px, 3vw, 48px) clamp(20px, 4vh, 40px);
+}
+
+.bookreader__ctl {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3eee4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color 0.25s ease,
+    transform 0.25s ease,
+    opacity 0.25s ease;
+}
+
+.bookreader__ctl:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.14);
+  transform: translateY(-1px);
+}
+
+.bookreader__ctl:disabled {
+  opacity: 0.35;
+  cursor: default;
+  transform: none;
+}
+
+.bookreader__ctl--primary {
+  border: none;
+  background: #e9d9b0;
+  color: #14120f;
+}
+
+.bookreader__ctl--primary:hover:not(:disabled) {
+  background-color: #f4e7c8;
+}
+
+.bookreader__ctl--small {
+  width: 38px;
+  height: 38px;
+}
+
+.bookreader__progress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(520px, 60vw);
+}
+
+.bookreader__track {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+  /* The bar itself is a hairline; the padding is the hit area. */
+  box-sizing: content-box;
+  padding: 8px 0;
+  background-clip: content-box;
+}
+
+.bookreader__fill {
+  position: absolute;
+  left: 0;
+  top: 8px;
+  height: 3px;
+  border-radius: 3px;
+  background: #e9d9b0;
+  transition: width 0.9s cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+
+.bookreader__dots {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.bookreader__dot {
+  width: 44px;
+  max-width: 100%;
+  height: 32px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.bookreader__dot-mark {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  transition: all 0.3s ease;
+}
+
+.bookreader__dot:hover .bookreader__dot-mark {
+  transform: scale(1.25);
+}
+
+.bookreader__dot-mark.is-read {
+  background: rgba(233, 217, 176, 0.6);
+}
+
+.bookreader__dot-mark.is-current {
+  width: 22px;
+  background: #e9d9b0;
+}
+
+/* ---- close reading (BookZoomView) ---- */
+.bookzoom {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: #0d0c0a;
+  overflow: hidden;
+}
+
+/* Every gesture on this surface is handled in JS — browser panning and
+   pinch-zoom would fight the transform rather than add to it. */
+.bookzoom__view {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.bookzoom__view:active {
+  cursor: grabbing;
+}
+
+/* Laid out at the viewport's own width and then transformed, so the
+   scale is pure compositing: no reflow on any frame of a pinch. */
+.bookzoom__content {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  will-change: transform;
+}
+
+.bookzoom__content img {
+  height: auto;
+  display: block;
+  background: #fbf8f1;
+}
+
+.bookzoom__pending {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8c8270;
+  background: #fbf8f1;
+}
+
+.bookzoom__controls {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 999px;
+  background: rgba(20, 18, 15, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+}
+
+.bookzoom__level {
+  min-width: 62px;
+  padding: 0 10px;
+  height: 38px;
+  border: none;
+  background: transparent;
+  color: #e4ddcf;
+  font: inherit;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+/* Sits over whatever the page happens to be, so it carries its own
+   dark ground rather than the translucent one the reader's chrome uses
+   against a dark stage. */
+.bookzoom__close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 1;
+  background: rgba(20, 18, 15, 0.82);
+  border-color: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(8px);
+}
+
+.bookzoom__close:hover {
+  background-color: rgba(44, 40, 34, 0.9);
+}
+
+@media (max-width: 720px) {
+  /* The wordmark goes, and the mark stops reserving a third of the bar
+     for it, so the title keeps the middle on a narrow screen. */
+  .bookreader__brand {
+    flex: 0 0 auto;
+  }
+
+  .bookreader__brand span {
+    display: none;
+  }
+
+  .bookreader__bar {
+    gap: 8px;
+    padding: 14px 12px;
+  }
+
+  .bookreader__bar-end {
+    gap: 6px;
+  }
+
+  .bookreader__subtitle {
+    display: none;
+  }
+
+  .bookreader__title {
+    max-width: 50vw;
+    font-size: 1rem;
+  }
+
+  .bookreader__pill {
+    padding: 6px 10px;
+    font-size: 0.7rem;
+  }
+
+  .bookreader__progress {
+    width: auto;
+    flex: 1;
+  }
+
+  .bookreader__ctl {
+    width: 46px;
+    height: 46px;
+  }
+
+  .bookreader__ctl--small {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bookreader,
+  .bookreader__nudge,
+  .bookreader__spinner {
+    animation: none;
+  }
+}
+
+/* Reading-language picker. Only rendered for a book published in more than
+   one language; swapping it refetches that edition's PDF, keeping the page
+   the reader was on. Styled to sit with the small round controls beside it
+   rather than look like a form field dropped into a toolbar. */
+.bookreader__lang {
+  height: 34px;
+  max-width: 132px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  color: var(--grey-100);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+.bookreader__lang:focus-visible {
+  border-color: var(--accent);
+}
+
+/* The popup list is drawn by the OS, which does not inherit the toolbar's
+   dark glass — without this the options can come out white-on-white. */
+.bookreader__lang option {
+  background: var(--bg-elevated-2);
+  color: var(--grey-100);
+}

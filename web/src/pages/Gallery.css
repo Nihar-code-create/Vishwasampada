@@ -1,0 +1,62 @@
+/* Controls that float over the full-screen photo spread. PhantomGallery's
+   own root sits at z-index 300 and already provides the back/close
+   buttons at the top; these sit alongside them. */
+.gallery-overlay {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 310;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.gallery-overlay > * {
+  pointer-events: auto;
+}
+
+.gallery-overlay__hint {
+  font-size: 0.76rem;
+  color: rgba(255, 255, 255, 0.62);
+  background: rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+}
+
+/* The spread is always on black, whatever the page theme, so these keep
+   a dark-surface treatment rather than following the tokens. */
+.gallery-overlay__upload {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f2efe7;
+}
+
+.gallery-overlay__upload:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: var(--accent);
+}
+
+.gallery-overlay__error {
+  max-width: 280px;
+  text-align: right;
+  font-size: 0.78rem;
+  color: #ff8b8b;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 560px) {
+  .gallery-overlay {
+    right: 12px;
+    bottom: 12px;
+  }
+
+  .gallery-overlay__hint {
+    display: none;
+  }
+}

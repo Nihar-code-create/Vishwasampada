@@ -1,0 +1,104 @@
+.lightbox {
+  position: fixed;
+  inset: 0;
+  /* Above PhantomGallery's overlay (z-index 300) — Lightbox is the
+     topmost modal regardless of what else is open beneath it. */
+  z-index: 400;
+  background: var(--scrim);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  animation: lightbox-in 0.18s ease;
+}
+
+@keyframes lightbox-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.lightbox img {
+  max-width: min(92vw, 1000px);
+  max-height: 86vh;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-soft);
+}
+
+.lightbox__close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  color: var(--grey-100);
+  font-size: 1.1rem;
+}
+
+/* Big enough to hit with a thumb at the screen edge, and pulled clear of
+   the photo so they never sit on top of what they're navigating. */
+.lightbox__nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(10px);
+  color: var(--grey-100);
+  font-size: 1.6rem;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.lightbox__nav:hover {
+  background: var(--glass-bg);
+  border-color: var(--accent);
+}
+
+.lightbox__nav--prev {
+  left: max(12px, 2vw);
+}
+
+.lightbox__nav--next {
+  right: max(12px, 2vw);
+}
+
+.lightbox__count {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+  color: #f2efe7;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+  .lightbox__nav {
+    width: 42px;
+    height: 42px;
+    font-size: 1.4rem;
+  }
+
+  .lightbox img {
+    max-height: 72vh;
+  }
+}

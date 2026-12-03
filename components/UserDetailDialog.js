@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import GlassSurface from './GlassSurface';
@@ -7,7 +7,7 @@ import Avatar from './Avatar';
 import ConfirmDialog from './ConfirmDialog';
 import { COLORS, FONTS } from '../constants/theme';
 import { ROLES, normalizeRole, roleInfo } from '../constants/roles';
-import { deleteUser, updateUserRole } from '../lib/adminUsers';
+import { deleteUser, updateUserRestriction, updateUserRole } from '../lib/adminUsers';
 import { useAuth } from '../contexts/AuthContext';
 
 function DetailRow({ label, value }) {
@@ -21,10 +21,26 @@ function DetailRow({ label, value }) {
   );
 }
 
-export default function UserDetailDialog({ visible, user, onClose, onApplied, onDeleted }) {
+const RESTRICTION_OPTIONS = [
+  { key: 'none', label: 'Active', color: '#166534' },
+  { key: 'suspend', label: 'Suspend', color: '#b45309' },
+  { key: 'block', label: 'Block', color: '#b91c1c' },
+];
+
+// user.suspended_until is a still-active suspension only if it's in the
+// future — a lapsed one reads the same as "none" here.
+function restrictionFromUser(user) {
+  if (user?.blocked) return 'block';
+  if (user?.suspended_until && new Date(user.suspended_until) > new Date()) return 'suspend';
+  return 'none';
+}
+
+export default function UserDetailDialog({ visible, user, isAdmin, onClose, onApplied, onDeleted }) {
   const { user: currentUser } = useAuth();
   const [selectedRole, setSelectedRole] = useState('member');
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [restrictionType, setRestrictionType] = useState('none');
+  const [suspendHours, setSuspendHours] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -34,6 +50,12 @@ export default function UserDetailDialog({ visible, user, onClose, onApplied, on
     if (visible && user) {
       setSelectedRole(normalizeRole(user.role) || 'member');
       setDropdownOpen(false);
+      setRestrictionType(restrictionFromUser(user));
+      setSuspendHours(
+        user.suspended_until && new Date(user.suspended_until) > new Date()
+          ? String(Math.ceil((new Date(user.suspended_until) - Date.now()) / 3600000))
+          : ''
+      );
       setError('');
       setDeleteConfirmOpen(false);
     }
@@ -45,15 +67,40 @@ export default function UserDetailDialog({ visible, user, onClose, onApplied, on
   const isSelf = user.id === currentUser?.id;
 
   const handleApply = async () => {
-    setSaving(true);
-    setError('');
-    const { error: applyError } = await updateUserRole(user.id, selectedRole);
-    setSaving(false);
-    if (applyError) {
-      setError(applyError.message || 'Could not update role.');
+    if (restrictionType === 'suspend' && (!suspendHours.trim() || Number(suspendHours) <= 0)) {
+      setError('Enter how many hours to suspend for.');
       return;
     }
-    onApplied(user.id, selectedRole);
+
+    setSaving(true);
+    setError('');
+    const { error: roleError } = await updateUserRole(user.id, selectedRole);
+    if (roleError) {
+      setSaving(false);
+      setError(roleError.message || 'Could not update role.');
+      return;
+    }
+
+    let restrictionResult = null;
+    if (!isSelf) {
+      const { result, error: restrictionError } = await updateUserRestriction(user.id, {
+        type: restrictionType,
+        hours: restrictionType === 'suspend' ? Number(suspendHours) : undefined,
+      });
+      if (restrictionError) {
+        setSaving(false);
+        setError(restrictionError.message || 'Could not update account status.');
+        return;
+      }
+      restrictionResult = result;
+    }
+    setSaving(false);
+
+    onApplied(user.id, {
+      role: selectedRole,
+      blocked: restrictionType === 'block',
+      suspended_until: restrictionType === 'suspend' ? restrictionResult?.suspendedUntil : null,
+    });
     onClose();
   };
 
@@ -97,27 +144,48 @@ export default function UserDetailDialog({ visible, user, onClose, onApplied, on
                 <Text style={styles.identityName} numberOfLines={1}>
                   {user.full_name || 'Unnamed user'}
                 </Text>
-                <Text style={styles.identityEmail} numberOfLines={1}>
-                  {user.email}
-                </Text>
+                {/* The backend only sends `email` to mods (see
+                    listAdminUsers) — everyone else identifies this person
+                    by username instead. */}
+                {user.email ? (
+                  <Text style={styles.identityEmail} numberOfLines={1}>
+                    {user.email}
+                  </Text>
+                ) : (
+                  !!user.username && (
+                    <Text style={styles.identityEmail} numberOfLines={1}>
+                      @{user.username}
+                    </Text>
+                  )
+                )}
               </View>
             </View>
 
+            {!!user.email && !!user.username && <DetailRow label="Username" value={`@${user.username}`} />}
             <DetailRow label="Mobile Number" value={user.mobile_number} />
             <DetailRow label="Country" value={user.country} />
             <DetailRow label="State" value={user.state} />
             <DetailRow label="City" value={user.city} />
 
             <Text style={styles.label}>Role</Text>
-            <Pressable style={styles.dropdown} onPress={() => setDropdownOpen((v) => !v)}>
-              <View style={styles.dropdownValue}>
-                <View style={[styles.dot, { backgroundColor: currentRoleInfo.color }]} />
-                <Text style={styles.dropdownText}>{currentRoleInfo.label}</Text>
+            {isAdmin ? (
+              <Pressable style={styles.dropdown} onPress={() => setDropdownOpen((v) => !v)}>
+                <View style={styles.dropdownValue}>
+                  <View style={[styles.dot, { backgroundColor: currentRoleInfo.color }]} />
+                  <Text style={styles.dropdownText}>{currentRoleInfo.label}</Text>
+                </View>
+                <Ionicons name={dropdownOpen ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
+              </Pressable>
+            ) : (
+              <View style={styles.dropdown}>
+                <View style={styles.dropdownValue}>
+                  <View style={[styles.dot, { backgroundColor: currentRoleInfo.color }]} />
+                  <Text style={styles.dropdownText}>{currentRoleInfo.label}</Text>
+                </View>
               </View>
-              <Ionicons name={dropdownOpen ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
-            </Pressable>
+            )}
 
-            {dropdownOpen && (
+            {isAdmin && dropdownOpen && (
               <View style={styles.dropdownPanel}>
                 {ROLES.map((role) => (
                   <Pressable
@@ -138,24 +206,63 @@ export default function UserDetailDialog({ visible, user, onClose, onApplied, on
               </View>
             )}
 
+            {isAdmin && !isSelf && (
+              <>
+                <Text style={styles.label}>Account Status</Text>
+                <View style={styles.restrictionRow}>
+                  {RESTRICTION_OPTIONS.map((opt) => {
+                    const active = restrictionType === opt.key;
+                    return (
+                      <Pressable
+                        key={opt.key}
+                        style={[
+                          styles.restrictionPill,
+                          active && { backgroundColor: `${opt.color}1a`, borderColor: `${opt.color}66` },
+                        ]}
+                        onPress={() => setRestrictionType(opt.key)}
+                      >
+                        <Text style={[styles.restrictionPillText, active && { color: opt.color }]}>{opt.label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {restrictionType === 'suspend' && (
+                  <View style={styles.suspendHoursRow}>
+                    <TextInput
+                      style={styles.suspendHoursInput}
+                      placeholder="Hours"
+                      placeholderTextColor="rgba(0,0,0,0.4)"
+                      keyboardType="number-pad"
+                      value={suspendHours}
+                      onChangeText={setSuspendHours}
+                    />
+                    <Text style={styles.suspendHoursHint}>hours from now</Text>
+                  </View>
+                )}
+              </>
+            )}
+
             {!!error && <Text style={styles.error}>{error}</Text>}
 
-            <Pressable style={styles.applyButton} onPress={handleApply} disabled={saving}>
-              <LinearGradient
-                colors={COLORS.indicator}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.applyFill}
-              >
-                {saving ? (
-                  <ActivityIndicator color="#1c1408" />
-                ) : (
-                  <Text style={styles.applyText}>Apply Changes to User</Text>
-                )}
-              </LinearGradient>
-            </Pressable>
+            {isAdmin && (
+              <Pressable style={styles.applyButton} onPress={handleApply} disabled={saving}>
+                <LinearGradient
+                  colors={COLORS.indicator}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.applyFill}
+                >
+                  {saving ? (
+                    <ActivityIndicator color="#1c1408" />
+                  ) : (
+                    <Text style={styles.applyText}>Apply Changes to User</Text>
+                  )}
+                </LinearGradient>
+              </Pressable>
+            )}
 
-            {!isSelf && (
+            {isAdmin && !isSelf && (
               <Pressable
                 style={styles.deleteButton}
                 onPress={() => setDeleteConfirmOpen(true)}
@@ -322,6 +429,48 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#b91c1c',
     marginTop: 12,
+  },
+  restrictionRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  restrictionPill: {
+    flex: 1,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.05)',
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+  },
+  restrictionPillText: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 13,
+    color: COLORS.textPrimary,
+  },
+  suspendHoursRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+  },
+  suspendHoursInput: {
+    width: 80,
+    height: 40,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    backgroundColor: 'rgba(0,0,0,0.05)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(0,0,0,0.18)',
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+    color: COLORS.textPrimary,
+  },
+  suspendHoursHint: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: 'rgba(0,0,0,0.5)',
   },
   applyButton: {
     marginTop: 16,

@@ -52,3 +52,12 @@ yarn-error.*
 aws/*.zip
 aws/lambda/*.zip
 aws/lambda/node_modules/
+
+# Local Netlify folder
+.netlify
+
+# Scratch files from local tooling/debugging sessions — not part of the
+# project. appconfig.txt is a dumped assistant transcript, and
+# session-probe.json is a captured error response from an auth experiment.
+appconfig.txt
+session-probe.json

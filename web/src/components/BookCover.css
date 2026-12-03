@@ -1,0 +1,113 @@
+/* The card's media slot. The book stands inside it with air around it,
+   rather than the artwork being bled to the card's own edges. */
+.bookcover {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 16px 14px;
+}
+
+.bookcover__book {
+  position: relative;
+  width: 100%;
+  max-width: 172px;
+  /* Everything is laid out from the spine, so the board and the page
+     edges can be positioned against it. */
+  padding-left: 11px;
+  filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.42));
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Spine: a dark band down the left edge with a highlight at its fold. */
+.bookcover__spine {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 11px;
+  border-radius: 4px 1px 1px 4px;
+  background: linear-gradient(
+    90deg,
+    var(--spine-dark) 0%,
+    var(--spine-mid) 46%,
+    var(--spine-dark) 76%,
+    var(--spine-edge) 100%
+  );
+}
+
+/* Page block: the stacked leaves peeking out along the right edge. The
+   repeating gradient is the individual pages. */
+.bookcover__pages {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  right: -5px;
+  width: 7px;
+  border-radius: 0 3px 3px 0;
+  background:
+    linear-gradient(90deg, var(--page-shade), var(--page-face) 60%),
+    repeating-linear-gradient(0deg, var(--page-line) 0 1px, transparent 1px 3px);
+  box-shadow: inset -1px 0 0 var(--page-edge);
+}
+
+.bookcover__board {
+  position: relative;
+  overflow: hidden;
+  border-radius: 2px 6px 6px 2px;
+  background: var(--bg-elevated-2);
+  box-shadow: inset 0 0 0 1px var(--glass-border);
+}
+
+.bookcover__board img,
+.bookcover__board .lazy-image,
+.bookcover__board > :first-child {
+  display: block;
+  width: 100%;
+}
+
+/* Darkening where the board bends into the spine. */
+.bookcover__hinge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 16%;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.12) 45%, transparent);
+}
+
+/* One soft diagonal highlight, so the board reads as a surface catching
+   light rather than a flat rectangle. */
+.bookcover__sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(118deg, rgba(255, 255, 255, 0.16) 0%, transparent 34%, transparent 100%);
+}
+
+/* Lifts off the shelf on hover, following the card's own hover. */
+.card--clickable:hover .bookcover__book,
+.card--clickable:focus-visible .bookcover__book {
+  transform: translateY(-4px) rotate(-0.6deg);
+}
+
+:root {
+  --spine-dark: #15110e;
+  --spine-mid: #3a2c23;
+  --spine-edge: #0d0b09;
+  --page-face: #e8e1d2;
+  --page-shade: #b8ae9a;
+  --page-line: rgba(90, 78, 60, 0.3);
+  --page-edge: rgba(0, 0, 0, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bookcover__book {
+    transition: none;
+  }
+
+  .card--clickable:hover .bookcover__book {
+    transform: none;
+  }
+}

@@ -1,0 +1,80 @@
+/* Brushed satin: a fine diagonal grain, one broad clay light from the
+   upper right, and a soft sheen rising from the lower left.
+
+   The grain and the sheen are static gradients that paint once. Only the
+   clay light moves, and it does so on its own layer (::before) via
+   transform — see below for why that distinction is the whole point. */
+.satin {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(70% 60% at 8% 100%, var(--satin-sheen), transparent 72%),
+    repeating-linear-gradient(104deg, var(--satin-grain-a) 0 2px, var(--satin-grain-b) 2px 5px);
+  background-size: 100% 100%, auto;
+  background-repeat: no-repeat, repeat;
+  /* Keeps the oversized moving layer from spilling past the viewport. */
+  overflow: hidden;
+}
+
+/* The only moving part, isolated onto its own compositor layer.
+   
+   This used to be an `animation` on .satin's own background-position.
+   background-position is not a compositor property: animating it repainted
+   this full-viewport fixed element on every frame, continuously, on every
+   page of the site. Worse, .satin sits behind everything, so each repaint
+   also invalidated the cached backdrop of every backdrop-filter stacked
+   above it — and there are around seventy. That one line was making the
+   whole site pay a repaint-plus-reblur bill 60 times a second.
+
+   transform is compositor-only, so the gradient now rasterises once and is
+   simply moved. Oversized by 25% on each side so it can travel the same
+   distance without ever exposing an edge. */
+.satin::before {
+  content: '';
+  position: absolute;
+  inset: -25%;
+  background-image: radial-gradient(70% 58% at 50% 50%, var(--accent-soft), transparent 70%);
+  will-change: transform;
+  animation: satin-drift 34s ease-in-out infinite;
+}
+
+/* Top-right corner down to the bottom-left, then back by a different
+   route. A plain there-and-back retraces its own path, which the eye
+   picks up as a repeating slide; bowing the return leg through one
+   off-diagonal waypoint turns it into a slow circuit instead. Starts and
+   ends on the same position so the loop is seamless. */
+@keyframes satin-drift {
+  0% {
+    transform: translate3d(16%, -13%, 0);
+  }
+  45% {
+    transform: translate3d(-16%, 13%, 0);
+  }
+  72% {
+    transform: translate3d(-7%, -2%, 0);
+  }
+  100% {
+    transform: translate3d(16%, -13%, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .satin::before {
+    animation: none;
+    /* Parked where the loop starts, and the layer promotion dropped with
+       it — nothing is moving, so there is nothing to keep on the GPU. */
+    transform: translate3d(16%, -13%, 0);
+    will-change: auto;
+  }
+}
+
+:root {
+  --satin-sheen: rgba(255, 255, 255, 0.05);
+  /* Kept this close to invisible on purpose: the grain should read as a
+     brushed surface catching light, not as stripes. */
+  --satin-grain-a: rgba(255, 255, 255, 0.016);
+  --satin-grain-b: rgba(0, 0, 0, 0.016);
+}

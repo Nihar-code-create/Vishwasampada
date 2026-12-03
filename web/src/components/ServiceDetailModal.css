@@ -1,0 +1,79 @@
+.service-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  background: var(--scrim);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  animation: service-modal-in 0.18s ease;
+  overflow-y: auto;
+}
+
+@keyframes service-modal-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.service-modal__card {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-block: auto;
+}
+
+.service-modal__close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 1;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  color: var(--grey-100);
+  font-size: 1rem;
+}
+
+.service-modal__media {
+  position: relative;
+  width: 100%;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.service-modal__badge {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+}
+
+.service-modal__title {
+  margin-top: 16px;
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.service-modal__action {
+  width: 100%;
+  margin-top: 16px;
+}
+
+.service-modal__description {
+  margin-top: 16px;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--grey-300);
+}

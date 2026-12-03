@@ -25,33 +25,8 @@ const EMPTY_FORM = { name: '', mobileNumber: '', problem: '' };
 // back chevron (not an X) is the only way out once the form is open, since
 // tapping the backdrop deliberately does nothing here: a half-written
 // problem description is easy to lose to a stray tap.
-function RequestForm({ onClose, onSent }) {
+function RequestForm({ form, update, error, onClose, onReview }) {
   const { user } = useAuth();
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState('');
-
-  const update = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
-
-  const handleSend = async () => {
-    if (!form.name.trim() || !form.mobileNumber.trim() || !form.problem.trim()) {
-      setError('Please fill in every field.');
-      return;
-    }
-    setSending(true);
-    setError('');
-    const { error: sendError } = await sendConsultRequest({
-      fullName: form.name.trim(),
-      mobileNumber: form.mobileNumber.trim(),
-      problem: form.problem.trim(),
-    });
-    setSending(false);
-    if (sendError) {
-      setError(sendError.message || 'Could not send your request. Please try again.');
-      return;
-    }
-    onSent();
-  };
 
   return (
     <>
@@ -95,17 +70,62 @@ function RequestForm({ onClose, onSent }) {
 
           {!!error && <Text style={styles.error}>{error}</Text>}
 
-          <Pressable style={styles.sendButton} onPress={handleSend} disabled={sending}>
+          <Pressable style={styles.sendButton} onPress={onReview}>
             <LinearGradient colors={COLORS.indicator} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.sendFill}>
-              {sending ? (
-                <ActivityIndicator color="#1c1408" />
-              ) : (
-                <Text style={styles.sendText}>Send Message to Psychologist</Text>
-              )}
+              <Text style={styles.sendText}>Review Request</Text>
             </LinearGradient>
           </Pressable>
         </ScrollView>
       )}
+    </>
+  );
+}
+
+// Shown after "Review Request" — lets the user double-check what they
+// typed before it actually goes out, since once sent there's no edit/undo
+// on the psychologist's side. "Edit" goes back to the form step with
+// everything still filled in; "Confirm & Send" is the only thing that
+// actually calls sendConsultRequest.
+function ReviewDetails({ form, sending, error, onEdit, onConfirm }) {
+  return (
+    <>
+      <View style={styles.header}>
+        <Pressable onPress={onEdit} hitSlop={10} style={styles.backButton} disabled={sending}>
+          <Ionicons name="chevron-back" size={22} color={COLORS.textPrimary} />
+        </Pressable>
+        <Text style={styles.title}>Review Request</Text>
+        <View style={styles.backButton} />
+      </View>
+
+      <ScrollView keyboardShouldPersistTaps="handled" style={styles.fieldsScroll}>
+        <Text style={styles.reviewHint}>Please check these details before sending.</Text>
+
+        <View style={styles.reviewRow}>
+          <Text style={styles.reviewLabel}>Name</Text>
+          <Text style={styles.reviewValue}>{form.name.trim()}</Text>
+        </View>
+        <View style={styles.reviewRow}>
+          <Text style={styles.reviewLabel}>Phone number</Text>
+          <Text style={styles.reviewValue}>{form.mobileNumber.trim()}</Text>
+        </View>
+        <View style={[styles.reviewRow, styles.reviewRowLast]}>
+          <Text style={styles.reviewLabel}>Problem</Text>
+          <Text style={styles.reviewValue}>{form.problem.trim()}</Text>
+        </View>
+
+        {!!error && <Text style={styles.error}>{error}</Text>}
+
+        <View style={styles.reviewActions}>
+          <Pressable style={styles.editButton} onPress={onEdit} disabled={sending}>
+            <Text style={styles.editButtonText}>Edit</Text>
+          </Pressable>
+          <Pressable style={[styles.sendButton, styles.reviewConfirmFlex]} onPress={onConfirm} disabled={sending}>
+            <LinearGradient colors={COLORS.indicator} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.sendFill}>
+              {sending ? <ActivityIndicator color="#1c1408" /> : <Text style={styles.sendText}>Confirm & Send</Text>}
+            </LinearGradient>
+          </Pressable>
+        </View>
+      </ScrollView>
     </>
   );
 }
@@ -130,24 +150,68 @@ function SentConfirmation({ onDone }) {
 }
 
 export default function ConsultPsychologistDialog({ visible, onClose }) {
+  // Three steps: fill the form, review exactly what will be sent, then the
+  // sent confirmation. Only "review" actually validates the fields, and
+  // only "Confirm & Send" in that review step calls sendConsultRequest —
+  // so nothing goes out until the user has seen and approved the details.
   const [step, setStep] = useState('form');
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    if (visible) setStep('form');
+    if (visible) {
+      setStep('form');
+      setForm(EMPTY_FORM);
+      setError('');
+    }
   }, [visible]);
 
   if (!visible) return null;
+
+  const update = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
 
   const handleClose = () => {
     setStep('form');
     onClose();
   };
 
+  const handleReview = () => {
+    if (!form.name.trim() || !form.mobileNumber.trim() || !form.problem.trim()) {
+      setError('Please fill in every field.');
+      return;
+    }
+    setError('');
+    setStep('review');
+  };
+
+  const handleEdit = () => {
+    setError('');
+    setStep('form');
+  };
+
+  const handleConfirmSend = async () => {
+    setSending(true);
+    setError('');
+    const { error: sendError } = await sendConsultRequest({
+      fullName: form.name.trim(),
+      mobileNumber: form.mobileNumber.trim(),
+      problem: form.problem.trim(),
+    });
+    setSending(false);
+    if (sendError) {
+      setError(sendError.message || 'Could not send your request. Please try again.');
+      return;
+    }
+    setStep('sent');
+  };
+
   return (
     <Modal visible transparent animationType="fade" onRequestClose={handleClose}>
       <View style={styles.modalRoot}>
         {/* Only the sent-confirmation step dismisses on a backdrop tap — while
-            the form is open, tapping the sides must not discard what's typed. */}
+            the form or review is open, tapping the sides must not discard
+            what's typed. */}
         {step === 'sent' && <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />}
 
         <KeyboardAvoidingView
@@ -156,7 +220,19 @@ export default function ConsultPsychologistDialog({ visible, onClose }) {
           pointerEvents="box-none"
         >
           <GlassSurface radius={24} style={styles.card} contentStyle={styles.cardContent}>
-            {step === 'form' && <RequestForm onClose={handleClose} onSent={() => setStep('sent')} />}
+            {step === 'form' && (
+              <RequestForm form={form} update={update} error={error} onClose={handleClose} onReview={handleReview} />
+            )}
+
+            {step === 'review' && (
+              <ReviewDetails
+                form={form}
+                sending={sending}
+                error={error}
+                onEdit={handleEdit}
+                onConfirm={handleConfirmSend}
+              />
+            )}
 
             {step === 'sent' && <SentConfirmation onDone={handleClose} />}
           </GlassSurface>
@@ -219,6 +295,57 @@ const styles = StyleSheet.create({
     height: 120,
     paddingTop: 12,
     textAlignVertical: 'top',
+  },
+  reviewHint: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: 'rgba(0,0,0,0.55)',
+    marginBottom: 14,
+  },
+  reviewRow: {
+    gap: 4,
+    paddingBottom: 12,
+    marginBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(0,0,0,0.08)',
+  },
+  reviewRowLast: {
+    borderBottomWidth: 0,
+    marginBottom: 4,
+  },
+  reviewLabel: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 11,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+    color: 'rgba(0,0,0,0.4)',
+  },
+  reviewValue: {
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+    color: COLORS.textPrimary,
+    lineHeight: 20,
+  },
+  reviewActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 8,
+  },
+  reviewConfirmFlex: {
+    flex: 1,
+  },
+  editButton: {
+    flex: 1,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    backgroundColor: 'rgba(0,0,0,0.06)',
+  },
+  editButtonText: {
+    fontFamily: FONTS.bold,
+    fontSize: 15,
+    color: COLORS.textPrimary,
   },
   error: {
     fontFamily: FONTS.medium,

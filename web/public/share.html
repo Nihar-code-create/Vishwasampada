@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Vishwasampada</title>
+<link rel="icon" href="/share-icon.png" />
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #5E0A2E;
+    color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, Roboto, "Segoe UI", sans-serif;
+    text-align: center;
+    padding: 24px;
+  }
+  .card { max-width: 340px; }
+  .logo {
+    width: 72px;
+    height: 72px;
+    border-radius: 18px;
+    margin-bottom: 20px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+  }
+  h1 { font-size: 21px; margin: 0 0 8px; }
+  p { font-size: 14px; line-height: 1.5; opacity: 0.82; margin: 0 0 24px; }
+  a.button {
+    display: inline-block;
+    padding: 13px 28px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #FF7A18, #FFB627);
+    color: #1c1408;
+    font-weight: 700;
+    font-size: 15px;
+    text-decoration: none;
+  }
+  .spinner {
+    width: 22px;
+    height: 22px;
+    margin: 0 auto 18px;
+    border-radius: 50%;
+    border: 2.5px solid rgba(255,255,255,0.25);
+    border-top-color: #fff;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <div class="card">
+    <img class="logo" src="/share-icon.png" alt="" />
+    <div class="spinner" id="spinner"></div>
+    <h1 id="heading">Opening Vishwasampada&hellip;</h1>
+    <p id="subtext">If nothing happens, get the app.</p>
+    <a class="button" id="getAppButton" href="https://play.google.com/store/apps/details?id=com.vishwasampada">Get the app</a>
+  </div>
+  <script>
+    (function () {
+      // This is the Netlify-hosted landing page that lib/share.js's share
+      // links (https://www.viswasampada.com/v|g|b/:id) point at — the
+      // app's own standalone deep-link target, served alongside (not part
+      // of) the main viswasampada.com marketing site. Must match
+      // app.json's "scheme" and android.package, and the
+      // vishwasampada://<type>/<id> parsing in App.js's Linking listener.
+      var APP_SCHEME = 'vishwasampada';
+      var PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.vishwasampada';
+      // Postgres uuids only — guards against building a deep link out of
+      // anything unexpected that ends up in the query string.
+      var ID_RE = /^[0-9a-fA-F-]{1,64}$/;
+
+      var COPY = {
+        video: {
+          heading: 'Opening this video…',
+          subtext: 'If nothing happens, get the app to watch it in Vishwasampada.',
+        },
+        gallery: {
+          heading: 'Opening this photo…',
+          subtext: 'If nothing happens, get the app to view it in Vishwasampada.',
+        },
+        book: {
+          heading: 'Opening this book…',
+          subtext: 'If nothing happens, get the app to read it in Vishwasampada.',
+        },
+        default: {
+          heading: 'Vishwasampada',
+          subtext: 'Get the app for videos, photos, and books.',
+        },
+      };
+
+      // Netlify's _redirects rewrites /v/:id, /g/:id and /b/:id here with a
+      // 200 (a rewrite, not a 301/302) — that keeps the browser's address
+      // bar/location on the original /v/:id path rather than switching it
+      // to /share.html, which also means location.search here is always
+      // empty: Netlify's :id placeholder substitution only affects what it
+      // serves internally, it never reaches the client's URL. So the type
+      // and id have to come out of location.pathname itself.
+      var TYPE_BY_PREFIX = { v: 'video', g: 'gallery', b: 'book' };
+      var pathMatch = window.location.pathname.match(/^\/(v|g|b)\/([^/?#]+)/);
+      var type = pathMatch ? TYPE_BY_PREFIX[pathMatch[1]] : null;
+      var id = pathMatch ? decodeURIComponent(pathMatch[2]) : null;
+      var validId = typeof id === 'string' && ID_RE.test(id);
+      var copy = (validId && COPY[type]) ? COPY[type] : COPY.default;
+
+      document.getElementById('heading').textContent = copy.heading;
+      document.getElementById('subtext').textContent = copy.subtext;
+      document.getElementById('getAppButton').href = PLAY_STORE_URL;
+
+      // No valid id/type (someone opened the bare domain, or a malformed
+      // link) — nothing to deep-link into, so just show the plain
+      // "get the app" card and skip the redirect dance entirely.
+      if (!validId || !COPY[type]) {
+        document.getElementById('spinner').style.display = 'none';
+        return;
+      }
+
+      // Reaching this page at all means Android App Links didn't hand the
+      // link straight to the app (no intentFilters in the installed build,
+      // verification hasn't finished — can take ~20s after install — or
+      // this is iOS/a browser with no app at all). Still worth one try at
+      // the bare custom-scheme deep link for anyone on an older build that
+      // predates App Links; either way, this no longer auto-navigates
+      // anywhere afterward — the Play Store listing doesn't exist yet, so
+      // automatically sending someone to it 404'd for them even when the
+      // app above genuinely had opened. The spinner just marks that attempt
+      // as in-progress for a moment before settling on the plain
+      // "Get the app" card.
+      var deepLink = APP_SCHEME + '://' + type + '/' + encodeURIComponent(id);
+      window.location.href = deepLink;
+      setTimeout(function () {
+        document.getElementById('spinner').style.display = 'none';
+      }, 1200);
+    })();
+  </script>
+</body>
+</html>

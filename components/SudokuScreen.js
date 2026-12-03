@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import FluidBackground from './FluidBackground';
+import FluidGlassBackground from './FluidGlassBackground';
 import SudokuGame from './SudokuGame';
 import GlassSurface from './GlassSurface';
 import { COLORS, FONTS } from '../constants/theme';
@@ -46,7 +46,7 @@ export default function SudokuScreen({ visible, onClose }) {
 
   return (
     <Animated.View style={[styles.container, containerStyle]} pointerEvents={visible ? 'auto' : 'none'}>
-      {visible && <FluidBackground />}
+      {visible && <FluidGlassBackground />}
 
       <SafeAreaView style={styles.safe}>
         <View style={styles.header}>
@@ -61,7 +61,7 @@ export default function SudokuScreen({ visible, onClose }) {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          <SudokuGame />
+          <SudokuGame onQuit={onClose} />
 
           <GlassSurface radius={20} intensity={40} style={styles.infoCard} contentStyle={styles.infoContent}>
             <Text style={styles.infoTitle}>How to Play</Text>
@@ -89,9 +89,16 @@ export default function SudokuScreen({ visible, onClose }) {
 }
 
 const styles = StyleSheet.create({
+  // On Android a plain position:absolute overlay isn't reliably stacked
+  // above page content by render order alone — it needs an explicit
+  // zIndex *and* elevation (same reasoning as SideMenu/StreakCelebration/
+  // GiftOverlay's overlays), or it can render beneath the page
+  // underneath it and swallow taps meant for its own content.
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#000000',
+    backgroundColor: COLORS.deepMaroon,
+    zIndex: 500,
+    elevation: 500,
   },
   safe: {
     flex: 1,

@@ -15,6 +15,7 @@ import GlassSurface from './GlassSurface';
 import FadingCoverImage from './FadingCoverImage';
 import ConfirmDialog from './ConfirmDialog';
 import { COLORS, FONTS } from '../constants/theme';
+import { shareVideo } from '../lib/share';
 
 function formatDate(value) {
   if (!value) return '—';
@@ -62,16 +63,21 @@ export default function VideoDetailDialog({
             <Ionicons name="close" size={20} color={COLORS.textPrimary} />
           </Pressable>
 
-          {isAdmin && (
-            <View style={styles.adminActions}>
-              <Pressable style={styles.adminActionButton} onPress={() => onEdit(video)} hitSlop={8}>
-                <Ionicons name="pencil-outline" size={16} color="rgba(0,0,0,0.6)" />
-              </Pressable>
-              <Pressable style={styles.adminActionButton} onPress={() => setConfirmDeleteOpen(true)} hitSlop={8}>
-                <Ionicons name="trash-outline" size={16} color="#b91c1c" />
-              </Pressable>
-            </View>
-          )}
+          <View style={styles.topLeftActions}>
+            <Pressable style={styles.adminActionButton} onPress={() => shareVideo(video)} hitSlop={8}>
+              <Ionicons name="share-social-outline" size={16} color="rgba(0,0,0,0.6)" />
+            </Pressable>
+            {isAdmin && (
+              <>
+                <Pressable style={styles.adminActionButton} onPress={() => onEdit(video)} hitSlop={8}>
+                  <Ionicons name="pencil-outline" size={16} color="rgba(0,0,0,0.6)" />
+                </Pressable>
+                <Pressable style={styles.adminActionButton} onPress={() => setConfirmDeleteOpen(true)} hitSlop={8}>
+                  <Ionicons name="trash-outline" size={16} color="#b91c1c" />
+                </Pressable>
+              </>
+            )}
+          </View>
 
           <ScrollView
             style={{ maxHeight: Math.round(windowHeight * 0.6) }}
@@ -85,10 +91,14 @@ export default function VideoDetailDialog({
               {video.kind === 'course' ? ` · ${video.clipCount} ${video.clipCount === 1 ? 'part' : 'parts'}` : ''}
             </Text>
 
-            <View style={[styles.badge, video.isFree ? styles.badgeFree : styles.badgePaid]}>
-              {!video.isFree && video.hasAccess ? (
+            <View style={[styles.badge, video.isFree || video.freeForMod ? styles.badgeFree : styles.badgePaid]}>
+              {video.freeForMod ? <Text style={styles.badgeText}>Free</Text> : !video.isFree && video.hasAccess ? (
                 <Text style={styles.badgeText}>
                   <Text style={styles.badgeStrike}>₹{video.price}</Text> Paid
+                </Text>
+              ) : !video.isFree && video.giftPrice != null ? (
+                <Text style={styles.badgeText}>
+                  <Text style={styles.badgeStrike}>₹{video.price}</Text> ₹{video.giftPrice}
                 </Text>
               ) : (
                 <Text style={styles.badgeText}>{video.isFree ? 'Free' : `₹${video.price}`}</Text>
@@ -126,7 +136,11 @@ export default function VideoDetailDialog({
                   <ActivityIndicator size="small" color="#1c1408" />
                 ) : (
                   <Text style={styles.actionButtonText}>
-                    {canWatch ? (video.kind === 'course' ? 'View Lessons' : 'Watch') : `Buy for ₹${video.price}`}
+                    {canWatch
+                      ? video.kind === 'course'
+                        ? 'View Lessons'
+                        : 'Watch'
+                      : `Buy for ₹${video.giftPrice ?? video.price}`}
                   </Text>
                 )}
               </Pressable>
@@ -188,7 +202,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(0,0,0,0.06)',
   },
-  adminActions: {
+  topLeftActions: {
     position: 'absolute',
     top: 12,
     left: 12,
@@ -205,10 +219,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.06)',
   },
   cover: {
-    width: 140,
-    height: 140,
+    width: '100%',
+    aspectRatio: 16 / 9,
     borderRadius: 16,
-    alignSelf: 'center',
     marginBottom: 16,
     backgroundColor: 'rgba(0,0,0,0.06)',
   },

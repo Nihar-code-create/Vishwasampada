@@ -1,0 +1,178 @@
+.bundle-shelf {
+  margin-bottom: 28px;
+}
+
+.bundle-shelf__heading {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 400;
+  margin-bottom: 14px;
+}
+
+.bundle-shelf__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+/* Wrapper so the mod's delete button can sit over the card without being
+   inside the card's own click target. */
+.bundle-shelf__slot {
+  position: relative;
+}
+
+.bundle-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  padding: 16px 18px;
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.bundle-card:hover,
+.bundle-card:focus-visible {
+  transform: translateY(-2px);
+  border-color: var(--accent-dim);
+  outline: none;
+}
+
+/* The rectangular container the fan is held in. Fixed size so every card
+   in the shelf lines up regardless of its covers' aspect ratios. */
+.bundle-card__stage {
+  position: relative;
+  flex: none;
+  width: 150px;
+  height: 104px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+  border: 1px solid var(--glass-border);
+  overflow: hidden;
+}
+
+.bundle-fan {
+  position: absolute;
+  /* The single point all three cards are held from. Putting it below the
+     container's floor is what makes only the tops spread apart — the
+     bases stay stacked and out of sight. */
+  left: 50%;
+  bottom: -6px;
+  width: 0;
+  height: 0;
+}
+
+.bundle-fan__card {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 60px;
+  height: 78px;
+  margin-left: -30px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--bg-elevated-2);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  /* Pivot at the base, so rotation fans the tops and leaves the bottoms
+     together — a hand of playing cards. */
+  transform-origin: 50% 100%;
+  transform: rotate(var(--angle));
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bundle-fan__card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bundle-fan__blank {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--grey-700);
+}
+
+/* Spread wider on hover — the fan opens as if the hand were being
+   splayed to show what is in it. */
+.bundle-card:hover .bundle-fan__card,
+.bundle-card:focus-visible .bundle-fan__card {
+  transform: rotate(calc(var(--angle) * 1.5)) translateY(-3px);
+}
+
+.bundle-card__info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bundle-card__title {
+  font-size: 1rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.bundle-card__prices {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.bundle-card__was {
+  color: var(--grey-500);
+  font-size: 0.85rem;
+}
+
+.bundle-card__now {
+  color: var(--accent);
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.bundle-card__count {
+  font-size: 0.82rem;
+  color: var(--grey-500);
+}
+
+.bundle-card__owned {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.bundle-card__delete {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-border);
+  background: var(--surface-solid);
+  color: var(--grey-300);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.bundle-card__delete:hover {
+  color: #ff8b8b;
+  border-color: #ff8b8b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bundle-card,
+  .bundle-fan__card {
+    transition: none;
+  }
+
+  .bundle-card:hover {
+    transform: none;
+  }
+}

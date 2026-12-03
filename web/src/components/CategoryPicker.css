@@ -1,0 +1,29 @@
+.category-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.category-picker select,
+.category-picker input {
+  width: 100%;
+  min-width: 0;
+}
+
+/* The way back to the list after picking "+ New category…". A link rather
+   than a button so it doesn't read as a second field in the row. */
+.category-picker__switch {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 0.74rem;
+  color: var(--grey-500);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.category-picker__switch:hover {
+  color: var(--grey-100);
+}

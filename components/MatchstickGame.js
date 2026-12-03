@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } fr
 import { Ionicons } from '@expo/vector-icons';
 import GlassSurface from './GlassSurface';
 import MatchstickPiece from './MatchstickPiece';
+import QuitGameButton from './QuitGameButton';
 import { COLORS, FONTS } from '../constants/theme';
 import { useStreak } from '../contexts/StreakContext';
 import {
@@ -81,7 +82,7 @@ function buildGeometry(scale) {
   };
 }
 
-export default function MatchstickGame() {
+export default function MatchstickGame({ onQuit }) {
   const { width } = useWindowDimensions();
   const viewportWidth = Math.min(360, width - 80);
   const scale = Math.max(0.65, Math.min(1, viewportWidth / 380));
@@ -204,6 +205,7 @@ export default function MatchstickGame() {
   return (
     <GlassSurface radius={24} intensity={55} contentStyle={styles.content}>
       <View style={styles.header}>
+        <QuitGameButton onPress={onQuit} />
         <Pressable style={styles.newGameButton} onPress={newPuzzle} hitSlop={10}>
           <Ionicons name="refresh-outline" size={15} color={COLORS.textPrimary} />
           <Text style={styles.newGameText}>New Puzzle</Text>
@@ -295,7 +297,7 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
+    justifyContent: 'space-between',
     alignItems: 'center',
     width: '100%',
     marginBottom: 14,

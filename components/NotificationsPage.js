@@ -13,6 +13,7 @@ import { COLORS, FONTS } from '../constants/theme';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationsContext';
 import { clearConsultRequest, fetchConsultRequests } from '../lib/consultRequests';
+import { fetchSuggestions } from '../lib/suggestions';
 
 function toRequestView(r) {
   return {
@@ -39,9 +40,11 @@ function timeAgo(iso) {
 }
 
 export default function NotificationsPage() {
-  const { user, isAdmin, isTeamMember, refreshProfile } = useAuth();
+  const { user, profile, isAdmin, isTeamMember, refreshProfile } = useAuth();
   const { notifications, sentNotifications, markRead, remove, clearAll } = useNotifications();
   const canHandleRequests = isAdmin || isTeamMember;
+  const isCapTutor = profile?.role?.trim().toLowerCase() === 'cap_tutor';
+  const canSeeSuggestions = isAdmin || isCapTutor;
   const [tab, setTab] = useState('inbox');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingNotification, setEditingNotification] = useState(null);
@@ -54,8 +57,12 @@ export default function NotificationsPage() {
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [profileViewId, setProfileViewId] = useState(null);
 
+  const [suggestions, setSuggestions] = useState([]);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+
   const showingSent = isAdmin && tab === 'sent';
   const showingRequests = canHandleRequests && tab === 'requests';
+  const showingSuggestions = canSeeSuggestions && tab === 'suggestions';
   const visibleNotifications = showingSent ? sentNotifications : notifications;
 
   useEffect(() => {
@@ -87,6 +94,21 @@ export default function NotificationsPage() {
       cancelled = true;
     };
   }, [showingRequests]);
+
+  useEffect(() => {
+    if (!showingSuggestions) return;
+    let cancelled = false;
+    setSuggestionsLoading(true);
+    fetchSuggestions().then(({ suggestions: list, error }) => {
+      if (cancelled) return;
+      setSuggestions(list);
+      setSuggestionsLoading(false);
+      if (error) setActionError(error.message || 'Could not load suggestions.');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showingSuggestions]);
 
   if (!user) {
     return <SignInPrompt message="Sign in to see your notifications." />;
@@ -120,7 +142,7 @@ export default function NotificationsPage() {
 
   return (
     <View style={styles.container}>
-      {canHandleRequests && (
+      {(canHandleRequests || canSeeSuggestions) && (
         <View style={styles.tabRow}>
           <Pressable style={styles.tabButtonWrap} onPress={() => setTab('inbox')}>
             <GlassSurface
@@ -156,10 +178,24 @@ export default function NotificationsPage() {
               </GlassSurface>
             </Pressable>
           )}
+          {canSeeSuggestions && (
+            <Pressable style={styles.tabButtonWrap} onPress={() => setTab('suggestions')}>
+              <GlassSurface
+                radius={10}
+                intensity={40}
+                overlayOpacity={tab === 'suggestions' ? 0.6 : 0.28}
+                contentStyle={styles.tabButton}
+              >
+                <Text style={[styles.tabButtonText, tab === 'suggestions' && styles.tabButtonTextActive]}>
+                  Suggestions
+                </Text>
+              </GlassSurface>
+            </Pressable>
+          )}
         </View>
       )}
 
-      {isAdmin && !showingRequests && (
+      {isAdmin && !showingRequests && !showingSuggestions && (
         <View style={styles.adminToolbar}>
           <Pressable onPress={() => setDialogOpen(true)} style={styles.toolbarButtonWrap}>
             <GlassSurface radius={10} intensity={40} contentStyle={styles.toolbarButton}>
@@ -188,7 +224,29 @@ export default function NotificationsPage() {
         </View>
       )}
 
-      {showingRequests ? (
+      {showingSuggestions ? (
+        <>
+          {suggestionsLoading && <ActivityIndicator style={styles.loading} />}
+
+          {!suggestionsLoading && suggestions.length === 0 && (
+            <Text style={styles.empty}>No suggestions yet.</Text>
+          )}
+
+          {!suggestionsLoading && suggestions.length > 0 && (
+            <View style={styles.list}>
+              {suggestions.map((s) => (
+                <GlassSurface key={s.id} radius={16} intensity={40} contentStyle={styles.card}>
+                  <Text style={styles.message}>{s.message}</Text>
+                  <View style={styles.cardFooter}>
+                    <Text style={styles.toLine}>{s.full_name || 'Unnamed user'}</Text>
+                    <Text style={styles.time}>{timeAgo(s.created_at)}</Text>
+                  </View>
+                </GlassSurface>
+              ))}
+            </View>
+          )}
+        </>
+      ) : showingRequests ? (
         <>
           {requestsLoading && <ActivityIndicator style={styles.loading} />}
 

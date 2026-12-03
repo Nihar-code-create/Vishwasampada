@@ -1,0 +1,180 @@
+/* The bundle view is not a dialog box. There is no panel and no card —
+   the page behind simply blurs out of focus and the bundle's own content
+   stands on top of it, so the book covers are the only objects on screen
+   with edges. */
+.bundle-view {
+  position: fixed;
+  inset: 0;
+  /* Same layer as BookDetailModal (400) but below it, since tapping a
+     cover opens that one over the top. */
+  z-index: 390;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
+
+  /* The blur does the work a panel used to: it separates this content
+     from the page without drawing a box around it. The wash is only deep
+     enough to hold contrast — the page stays visible as a soft ground. */
+  backdrop-filter: blur(26px) saturate(115%);
+  -webkit-backdrop-filter: blur(26px) saturate(115%);
+  background: var(--view-wash);
+  animation: bundle-view-in 0.22s ease;
+}
+
+:root,
+:root {
+  --view-wash: rgba(16, 15, 14, 0.72);
+}
+
+@keyframes bundle-view-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bundle-view__content {
+  position: relative;
+  width: 100%;
+  max-width: 620px;
+  margin-block: auto;
+  display: flex;
+  flex-direction: column;
+  /* Never taller than the screen; the content scrolls inside itself so
+     the buy buttons stay reachable on a phone. */
+  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  /* No background, no border, no shadow — that is the point. */
+}
+
+.bundle-view__close {
+  position: sticky;
+  top: 0;
+  align-self: flex-end;
+  /* Takes no room in the column, so the header still starts at the top. */
+  margin-bottom: -34px;
+  z-index: 200;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--grey-300);
+  cursor: pointer;
+}
+
+.bundle-view__close:hover {
+  color: var(--grey-100);
+  border-color: var(--accent-dim);
+}
+
+.bundle-view__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  text-align: center;
+  padding: 0 38px;
+}
+
+.bundle-view__title {
+  font-family: var(--font-display);
+  font-size: 2.1rem;
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  color: var(--grey-100);
+}
+
+.bundle-view__desc {
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--grey-300);
+  max-width: 44ch;
+}
+
+.bundle-view__prices {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.bundle-view__was {
+  color: var(--grey-500);
+}
+
+.bundle-view__now {
+  color: var(--accent);
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+.bundle-view__save {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.bundle-view__count {
+  font-size: 0.82rem;
+  color: var(--grey-500);
+}
+
+.bundle-view__focused {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--grey-100);
+  text-align: center;
+}
+
+.bundle-view__hint {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--grey-500);
+}
+
+.bundle-view__error {
+  margin-top: 12px;
+  text-align: center;
+  font-size: 0.82rem;
+  color: #ff8b8b;
+}
+
+.bundle-view__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.bundle-view__owned {
+  align-self: center;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bundle-view {
+    animation: none;
+  }
+}

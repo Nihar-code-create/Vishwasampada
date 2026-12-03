@@ -1,0 +1,62 @@
+.share-button {
+  position: relative;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  color: var(--grey-100);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.share-button:hover,
+.share-button:focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.share-button__toast {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 0;
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated-2);
+  border: 1px solid var(--glass-border);
+  color: var(--grey-100);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  box-shadow: var(--shadow-raise);
+  /* Never swallows a click meant for whatever is underneath it. */
+  pointer-events: none;
+  animation: share-toast-in 0.16s ease;
+}
+
+/* Nothing to say yet — the node stays mounted purely so the aria-live
+   region exists before the first status lands in it. */
+.share-button__toast:empty {
+  display: none;
+}
+
+@keyframes share-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .share-button__toast {
+    animation: none;
+  }
+}

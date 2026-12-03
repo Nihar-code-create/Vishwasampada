@@ -1,0 +1,153 @@
+.ring {
+  width: 100%;
+}
+
+.ring__frame {
+  /* Headroom for the cards swinging round the rim and for their shadows. */
+  padding: 34px 0 26px;
+  outline: none;
+  cursor: grab;
+}
+
+.ring__frame:active {
+  cursor: grabbing;
+}
+
+.ring__frame:focus-visible {
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+
+.ring__stage {
+  position: relative;
+  height: calc(var(--ring-card) * var(--ring-ratio));
+  transform-style: preserve-3d;
+  /* Pushed back by the ring radius from JS, so the front card sits at
+     z = 0 and perspective never scales it. */
+  will-change: transform;
+  user-select: none;
+}
+
+.ring__card {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: var(--ring-card);
+  height: calc(var(--ring-card) * var(--ring-ratio));
+  margin-left: calc(var(--ring-card) / -2);
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated-2);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-soft);
+  cursor: pointer;
+  /* The far half of the wheel faces away; hiding it is what makes this
+     read as a turntable rather than overlapping rectangles. */
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
+.ring__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.ring__fallback {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 12px;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--grey-500);
+}
+
+.ring__controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.ring__arrow {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--grey-100);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+  /* Without this a phone browser holds the tap for ~300ms to see whether
+     a double-tap zoom is coming, which no amount of animation tuning can
+     make up for. */
+  touch-action: manipulation;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+}
+
+.ring__arrow:hover {
+  background: var(--glass-bg-strong);
+  border-color: var(--accent-dim);
+}
+
+/* Acknowledges the press on the frame it happens, so the turn never
+   feels like it started late. */
+.ring__arrow:active {
+  transform: scale(0.9);
+  background: var(--glass-bg-strong);
+}
+
+@media (max-width: 560px) {
+  .ring__arrow {
+    width: 44px;
+    height: 44px;
+    font-size: 1.35rem;
+  }
+}
+
+.ring__dots {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ring__dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--grey-300);
+  opacity: 0.32;
+  cursor: pointer;
+  transition: opacity 0.18s ease, background 0.18s ease;
+}
+
+.ring__dot[aria-current='true'] {
+  background: var(--accent);
+  opacity: 1;
+}
+
+@media (max-width: 520px) {
+  .ring__dots {
+    max-width: 148px;
+    overflow: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring__card {
+    transition: none;
+  }
+}

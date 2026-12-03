@@ -4,6 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
+import { useCachedUri } from '../lib/mediaCache';
+import { shareGalleryPhoto } from '../lib/share';
 
 const MAX_SCALE = 5;
 const DOUBLE_TAP_SCALE = 2.5;
@@ -16,6 +18,7 @@ export default function ImageViewerModal({ photo, onClose }) {
   const translateY = useSharedValue(0);
   const savedTranslateX = useSharedValue(0);
   const savedTranslateY = useSharedValue(0);
+  const imageUri = useCachedUri('gallery', photo?.id, photo?.url);
 
   // Reset zoom/pan every time a new photo is opened, not just on close, so
   // reopening the viewer on a different photo never starts pre-zoomed.
@@ -88,14 +91,19 @@ export default function ImageViewerModal({ photo, onClose }) {
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.root}>
         <SafeAreaView style={styles.safe}>
-          <Pressable style={styles.closeButton} onPress={onClose} hitSlop={12}>
-            <Ionicons name="close" size={24} color="#ffffff" />
-          </Pressable>
+          <View style={styles.topBar}>
+            <Pressable style={styles.iconButton} onPress={() => shareGalleryPhoto(photo)} hitSlop={12}>
+              <Ionicons name="share-social-outline" size={22} color="#ffffff" />
+            </Pressable>
+            <Pressable style={styles.iconButton} onPress={onClose} hitSlop={12}>
+              <Ionicons name="close" size={24} color="#ffffff" />
+            </Pressable>
+          </View>
         </SafeAreaView>
 
         <GestureDetector gesture={gesture}>
           <Animated.View style={[styles.imageWrap, { width, height }, imageStyle]}>
-            <Image source={{ uri: photo.url }} style={styles.image} resizeMode="contain" />
+            <Image source={{ uri: imageUri }} style={styles.image} resizeMode="contain" />
           </Animated.View>
         </GestureDetector>
       </View>
@@ -115,10 +123,14 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 10,
   },
-  closeButton: {
-    alignSelf: 'flex-end',
+  topBar: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
     marginRight: 16,
     marginTop: 8,
+  },
+  iconButton: {
     width: 40,
     height: 40,
     borderRadius: 20,

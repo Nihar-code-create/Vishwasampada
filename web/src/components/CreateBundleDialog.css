@@ -1,0 +1,235 @@
+.bundle-form {
+  position: fixed;
+  inset: 0;
+  z-index: 410;
+  background: var(--scrim);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.bundle-form__card {
+  position: relative;
+  width: 100%;
+  max-width: 620px;
+  padding: 26px 24px 22px;
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-block: auto;
+  /* The form is taller than a phone screen, so it scrolls inside the
+     card rather than running off the bottom of it. */
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
+.bundle-form__close {
+  /* Sticky, not absolute, so it stays reachable once the form is
+     scrolled; the negative margin keeps it out of the column's flow. */
+  position: sticky;
+  top: 0;
+  align-self: flex-end;
+  margin-bottom: -30px;
+  z-index: 3;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--grey-300);
+  cursor: pointer;
+}
+
+.bundle-form__title {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 400;
+  padding-right: 34px;
+}
+
+.bundle-form__note,
+.bundle-form__hint {
+  font-size: 0.8rem;
+  color: var(--grey-500);
+}
+
+.bundle-form__step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+}
+
+.bundle-form__step legend {
+  padding: 0 6px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.bundle-form__search {
+  width: 100%;
+}
+
+/* Capped so the price fields below stay reachable without scrolling the
+   whole dialog past them. */
+.bundle-form__books {
+  max-height: 232px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--grey-700) transparent;
+}
+
+.bundle-form__book {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.bundle-form__book:hover {
+  background: var(--glass-bg);
+}
+
+.bundle-form__thumb {
+  width: 28px;
+  height: 36px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.bundle-form__book-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bundle-form__book-title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bundle-form__book-meta,
+.bundle-form__picked-count,
+.bundle-form__empty {
+  font-size: 0.75rem;
+  color: var(--grey-500);
+}
+
+.bundle-form__covers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bundle-form__cover {
+  position: relative;
+  width: 46px;
+  height: 60px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background: var(--bg-elevated-2);
+  color: var(--grey-500);
+  font-size: 0.6rem;
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.bundle-form__cover[aria-pressed='true'] {
+  opacity: 1;
+  border-color: var(--accent);
+}
+
+.bundle-form__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Shows the fan order, so the mod knows which cover lands in the middle. */
+.bundle-form__cover-order {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  min-width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-on);
+  font-size: 0.62rem;
+  font-weight: 800;
+}
+
+.bundle-form__prices {
+  display: grid;
+  /* minmax(0, 1fr), not 1fr: a bare 1fr floors each column at the
+     content's min-content width, and a number input's default intrinsic
+     width is wide enough to push the whole row past the dialog edge. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Same reason — inputs must be allowed to shrink inside the grid/flex
+   tracks they sit in. */
+.bundle-form__card input,
+.bundle-form__card textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 520px) {
+  .bundle-form__prices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bundle-form__error {
+  font-size: 0.82rem;
+  color: #ff8b8b;
+}
+
+/* Pinned to the foot of the scrolling card so Cancel and Upload are
+   reachable without scrolling to the very bottom of a long form. The
+   negative margins bleed it out to the card's edges and the background
+   is opaque, so the fields passing underneath are covered rather than
+   showing through the buttons. */
+.bundle-form__actions {
+  position: sticky;
+  bottom: -22px;
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: -4px -24px -22px;
+  padding: 12px 24px 14px;
+  background: var(--surface-solid-strong);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-top: 1px solid var(--glass-border);
+}

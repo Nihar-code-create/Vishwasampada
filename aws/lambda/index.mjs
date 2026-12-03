@@ -3,25 +3,74 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { query, queryOne } from './db.mjs';
 import {
+  playConfigured,
+  playProductId,
+  playPurchaseOptionId,
+  obfuscatedAccountId,
+  ensurePlayPurchaseOption,
+  getPlayPurchase,
+  acknowledgePlayPurchase,
+} from './play.mjs';
+import {
   CognitoIdentityProviderClient,
   AdminInitiateAuthCommand,
+  AdminRespondToAuthChallengeCommand,
   AdminDeleteUserCommand,
   AdminCreateUserCommand,
   AdminSetUserPasswordCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { CostExplorerClient, GetCostAndUsageCommand } from '@aws-sdk/client-cost-explorer';
 
 const cognito = new CognitoIdentityProviderClient({});
 const s3 = new S3Client({});
+// Cost Explorer is only reachable via its us-east-1 endpoint regardless of
+// which region the rest of this stack runs in — that's an AWS platform
+// restriction, not a choice made here.
+const costExplorer = new CostExplorerClient({ region: 'us-east-1' });
 const TUTOR_ID_BUCKET = process.env.TUTOR_ID_BUCKET;
 const GALLERY_BUCKET = process.env.GALLERY_BUCKET;
 const BOOKS_BUCKET = process.env.BOOKS_BUCKET;
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
+const EMAILJS_SERVICE_ID = process.env.EMAILJS_SERVICE_ID;
+const EMAILJS_TEMPLATE_ID = process.env.EMAILJS_TEMPLATE_ID;
+const EMAILJS_PUBLIC_KEY = process.env.EMAILJS_PUBLIC_KEY;
+const EMAILJS_PRIVATE_KEY = process.env.EMAILJS_PRIVATE_KEY;
+// Supports multiple Gemini API keys (e.g. from separate Google accounts,
+// for more combined free-tier quota) — set GEMINI_API_KEY for the first one
+// and GEMINI_API_KEY_2, GEMINI_API_KEY_3, etc. for the rest; any count
+// works, no code change needed to add more. callGeminiForLifePlan tries
+// them in this order and falls through to the next on failure.
+const GEMINI_API_KEYS = Object.keys(process.env)
+  .filter((k) => /^GEMINI_API_KEY(_\d+)?$/.test(k))
+  .sort()
+  .map((k) => process.env[k])
+  .filter(Boolean);
+// gemini-2.5-flash was retired for new callers; its suggested replacement,
+// gemini-3.8-flash, turned out to be unstable (confirmed directly against
+// Google's API: most calls either hung for 20-35s with no response at all,
+// or returned a 503 "high demand" error — not something retries fix). It was
+// swapped for gemini-3.5-flash, which worked for a while but started showing
+// the exact same "high demand" 503s/hangs on 2026-11-28 (confirmed in
+// CloudWatch across many of the configured keys at once, which rules out a
+// per-key quota problem — 503 is Google's shared model-capacity error, not
+// a quota one). Moved to the Flash-Lite tier instead of another plain Flash
+// model: it's a separate, lighter capacity pool from the thing that's
+// actually been saturated twice now, and Google's own docs recommend it
+// specifically for structured JSON output like this one task does.
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+// ₹100 buys 250 credits — kept in sync with constants/careerPlannerModels.js
+// on the client (which is display-only; this is the one place that actually
+// charges and credits anything).
+const CREDITS_PER_RUPEE = 2.5;
+const MIN_TOPUP_CREDITS = 25;
+const CAREER_PLANNER_MODEL_COSTS = { vs_basic: 100, vs_pro: 500, vs_max: 1000 };
+const CAREER_PLANNER_SIGNUP_CREDITS = 250;
 
 const ASSIGNABLE_ROLES = ['member', 'mod', 'teacher', 'student', 'cap_tutor', 'team_member'];
-const OCCUPATIONS = ['teacher', 'student', 'school_staff', 'cap_tutor', 'other'];
+const OCCUPATIONS = ['teacher', 'student', 'school_staff', 'cap_tutor', 'school_director', 'other'];
 
 function json(status, body) {
   return { statusCode: status, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
@@ -43,6 +92,38 @@ function getPrivacyPolicyHtml() {
     cachedPrivacyPolicyHtml = fs.readFileSync(PRIVACY_POLICY_PATH, 'utf8');
   }
   return cachedPrivacyPolicyHtml;
+}
+
+// Mirrors getPrivacyPolicyHtml exactly — served at GET /terms-and-conditions,
+// the URL given to Play Console's App content > Terms of Service field (and
+// linked from the app's sign-up screen). aws/lambda/terms-and-conditions.html
+// is likewise a deploy-time copy of the repo-root one.
+const TERMS_PATH = fileURLToPath(new URL('./terms-and-conditions.html', import.meta.url));
+let cachedTermsHtml;
+function getTermsHtml() {
+  if (cachedTermsHtml === undefined) {
+    cachedTermsHtml = fs.readFileSync(TERMS_PATH, 'utf8');
+  }
+  return cachedTermsHtml;
+}
+
+// Cognito already verified this token when it issued it, so this just reads
+// the sub claim back out — no signature check needed for that.
+function decodeJwtSub(token) {
+  const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString('utf8'));
+  return payload.sub;
+}
+
+// Null means "not restricted"; otherwise a user-facing message for why
+// sign-in/refresh is being refused.
+async function checkAccountRestriction(userId) {
+  const row = await queryOne('select blocked, suspended_until from profiles where id = :userId', { userId });
+  if (!row) return null;
+  if (row.blocked) return 'Your account has been blocked. Contact support if you think this is a mistake.';
+  if (row.suspended_until && new Date(row.suspended_until) > new Date()) {
+    return `Your account is suspended until ${new Date(row.suspended_until).toLocaleString()}.`;
+  }
+  return null;
 }
 
 function todayLocalISODate() {
@@ -69,16 +150,56 @@ async function isTeamMemberOrMod(userId) {
   return role === 'mod' || role === 'team_member';
 }
 
+// Mods and CAP educators (role 'cap_tutor') both read Suggestions.
+async function isModOrCapTutor(userId) {
+  const row = await queryOne('select role from profiles where id = :id', { id: userId });
+  if (!row) return false;
+  const role = String(row.role).toLowerCase();
+  return role === 'mod' || role === 'cap_tutor';
+}
+
+// The Users directory (browsing only — actually editing a role/restriction
+// or deleting an account still requires isAdmin, checked separately in
+// those handlers below) is open to every role except student.
+async function canBrowseUsers(userId) {
+  const row = await queryOne('select role from profiles where id = :id', { id: userId });
+  if (!row) return false;
+  return String(row.role).toLowerCase() !== 'student';
+}
+
 // ---- route handlers -------------------------------------------------
+
+// Opportunistic "happy birthday" — there's no scheduled job on this backend
+// (see NotificationsContext's own comment on why notifications are polled,
+// not pushed), so this just checks on every profile load: if today is this
+// user's birthday and they haven't already been wished this year, send the
+// notification now. Means it lands whenever they next open the app on/after
+// their birthday, not necessarily at midnight — see AGENTS discussion.
+async function maybeWishBirthday(userId, row) {
+  if (!row.date_of_birth) return;
+  const today = new Date();
+  const dob = new Date(`${row.date_of_birth}T00:00:00Z`);
+  if (dob.getUTCMonth() !== today.getUTCMonth() || dob.getUTCDate() !== today.getUTCDate()) return;
+  const currentYear = today.getUTCFullYear();
+  if (row.last_birthday_wished_year === currentYear) return;
+
+  await query(
+    'insert into notifications (sender_id, recipient_id, message) values (:id, :id, :message)',
+    { id: userId, message: "🎉 Happy birthday! Wishing you a wonderful day." }
+  );
+  await query('update profiles set last_birthday_wished_year = :y where id = :id', { y: currentYear, id: userId });
+}
 
 async function getProfile(userId) {
   const row = await queryOne(
-    `select id, full_name, role, pfp_number, pfp_key, mobile_number, country, state, city,
-            occupation, school_name, school_class, roll_number, tutor_status, is_public
+    `select id, full_name, role, pfp_number, pfp_key, mobile_number, country, state, city, strict_mode_enabled,
+            occupation, school_id, school_name, school_area, school_class, roll_number, tutor_status, is_public,
+            date_of_birth, last_birthday_wished_year, username, director_display_name, director_school_name
      from profiles where id = :id`,
     { id: userId }
   );
   if (!row) return json(404, { error: 'Profile not found' });
+  await maybeWishBirthday(userId, row);
   const pfp_url = row.pfp_key
     ? await getSignedUrl(s3, new GetObjectCommand({ Bucket: GALLERY_BUCKET, Key: row.pfp_key }), { expiresIn: 3600 })
     : null;
@@ -138,7 +259,30 @@ async function createProfile(userId, email, body) {
   return json(201, { ok: true });
 }
 
+// Case-insensitive uniqueness is also enforced at the DB level (a unique
+// index on lower(username)), but checked here first so a taken username
+// comes back as a clean 409 with a real message instead of a raw
+// constraint-violation error bubbling out of the update below.
+async function validateUsername(userId, rawUsername) {
+  const username = String(rawUsername || '').trim();
+  if (!username) return { error: json(400, { error: 'Username is required' }) };
+  if (/\s/.test(username)) return { error: json(400, { error: "Username can't contain spaces" }) };
+  if (username.length > 32) return { error: json(400, { error: 'Username must be 32 characters or fewer' }) };
+  const existing = await queryOne(
+    'select id from profiles where lower(username) = lower(:username) and id != :id',
+    { username, id: userId }
+  );
+  if (existing) return { error: json(409, { error: 'That username is already taken' }) };
+  return { username };
+}
+
 async function patchProfile(userId, body) {
+  if ('username' in body) {
+    const { username, error } = await validateUsername(userId, body.username);
+    if (error) return error;
+    body = { ...body, username };
+  }
+
   const sets = [];
   const params = { id: userId };
   const map = {
@@ -148,10 +292,17 @@ async function patchProfile(userId, body) {
     state: 'state',
     city: 'city',
     pfpNumber: 'pfp_number',
+    strictModeEnabled: 'strict_mode_enabled',
+    schoolId: 'school_id',
     schoolName: 'school_name',
+    schoolArea: 'school_area',
     schoolClass: 'school_class',
     rollNumber: 'roll_number',
     isPublic: 'is_public',
+    dateOfBirth: 'date_of_birth',
+    username: 'username',
+    directorDisplayName: 'director_display_name',
+    directorSchoolName: 'director_school_name',
   };
   for (const [key, column] of Object.entries(map)) {
     if (key in body) {
@@ -193,6 +344,65 @@ async function recordWin(userId) {
   return json(200, { streak: nextStreak, alreadyWonToday: false });
 }
 
+async function getStrictModeApps(userId) {
+  const { rows } = await query(
+    `select id, package_name, app_label, daily_limit_minutes, restricted from strict_mode_apps
+     where user_id = :id order by created_at asc`,
+    { id: userId }
+  );
+  return json(200, { data: rows });
+}
+
+async function addStrictModeApp(userId, body) {
+  const row = await queryOne(
+    `insert into strict_mode_apps (user_id, package_name, app_label, daily_limit_minutes)
+     values (:userId, :packageName, :appLabel, :dailyLimitMinutes)
+     on conflict (user_id, package_name) do update set
+       app_label = excluded.app_label, daily_limit_minutes = excluded.daily_limit_minutes, restricted = false
+     returning id, package_name, app_label, daily_limit_minutes, restricted`,
+    { userId, packageName: body.packageName, appLabel: body.appLabel, dailyLimitMinutes: body.dailyLimitMinutes }
+  );
+  return json(201, { data: row });
+}
+
+async function updateStrictModeApp(userId, id, body) {
+  // Setting a restricted flag and setting a daily limit are mutually
+  // exclusive actions from the UI (picking a time always means "not fully
+  // blocked"), so which key is present in the body picks the branch.
+  if ('restricted' in body) {
+    await query('update strict_mode_apps set restricted = :r where id = :id and user_id = :userId', {
+      r: !!body.restricted, id, userId,
+    });
+    return json(200, { ok: true });
+  }
+  await query(
+    'update strict_mode_apps set daily_limit_minutes = :m, restricted = false where id = :id and user_id = :userId',
+    { m: body.dailyLimitMinutes, id, userId }
+  );
+  return json(200, { ok: true });
+}
+
+async function deleteStrictModeApp(userId, id) {
+  await query('delete from strict_mode_apps where id = :id and user_id = :userId', { id, userId });
+  return json(200, { ok: true });
+}
+
+async function getStrictModePin(userId) {
+  const row = await queryOne('select strict_mode_pin from profiles where id = :id', { id: userId });
+  return json(200, { hasPin: !!row?.strict_mode_pin });
+}
+
+async function setStrictModePin(userId, pin) {
+  await query('update profiles set strict_mode_pin = :pin where id = :id', { pin, id: userId });
+  return json(200, { ok: true });
+}
+
+async function verifyStrictModePin(userId, pin) {
+  const row = await queryOne('select strict_mode_pin from profiles where id = :id', { id: userId });
+  const valid = !!row?.strict_mode_pin && row.strict_mode_pin === pin;
+  return json(200, { valid });
+}
+
 // Resolves pfp_key -> pfp_url only for the rows that actually have one set
 // (most won't), rather than an S3 call per row regardless.
 async function withPfpUrls(rows) {
@@ -219,22 +429,29 @@ async function listUsers(qs) {
 }
 
 async function listAdminUsers(userId, qs) {
-  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  if (!(await canBrowseUsers(userId))) return json(403, { error: 'Forbidden' });
+  const mod = await isAdmin(userId);
   const search = (qs?.query || '').trim();
   const { rows } = search
     ? await query(
-        `select u.id, u.email, p.full_name, p.role, p.pfp_number, p.pfp_key, p.mobile_number, p.country, p.state, p.city
+        `select u.id, u.email, p.full_name, p.username, p.role, p.pfp_number, p.pfp_key, p.mobile_number, p.country, p.state, p.city,
+                p.blocked, p.suspended_until
          from users u join profiles p on p.id = u.id
-         where p.full_name ilike :q or u.email ilike :q
+         where p.full_name ilike :q or u.email ilike :q or p.username ilike :q
          order by p.full_name asc limit 500`,
         { q: `%${search}%` }
       )
     : await query(
-        `select u.id, u.email, p.full_name, p.role, p.pfp_number, p.pfp_key, p.mobile_number, p.country, p.state, p.city
+        `select u.id, u.email, p.full_name, p.username, p.role, p.pfp_number, p.pfp_key, p.mobile_number, p.country, p.state, p.city,
+                p.blocked, p.suspended_until
          from users u join profiles p on p.id = u.id
          order by p.full_name asc limit 500`
       );
-  return json(200, { users: await withPfpUrls(rows) });
+  // Email addresses are only for mods — everyone else browsing the
+  // directory (see canBrowseUsers) identifies people by username instead,
+  // so non-mod callers never even receive the email field over the wire.
+  const scrubbed = mod ? rows : rows.map((r) => ({ ...r, email: null }));
+  return json(200, { users: await withPfpUrls(scrubbed) });
 }
 
 async function updateUserRole(userId, targetId, body) {
@@ -245,6 +462,43 @@ async function updateUserRole(userId, targetId, body) {
   return json(200, { ok: true });
 }
 
+const MAX_SUSPEND_HOURS = 24 * 365; // a sanity ceiling, not a real limit a mod would hit
+
+// type 'none' lifts whatever restriction is active; 'block' is permanent;
+// 'suspend' needs a positive `hours` and just lapses on its own once that
+// time passes — see checkAccountRestriction, which is the only place that
+// actually reads these two columns back.
+async function updateUserRestriction(userId, targetId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  if (targetId === userId) return json(400, { error: 'You cannot restrict your own account' });
+
+  const type = String(body.type || '').trim().toLowerCase();
+  if (!['none', 'block', 'suspend'].includes(type)) return json(400, { error: 'Invalid restriction type' });
+
+  const target = await queryOne('select 1 from users where id = :id', { id: targetId });
+  if (!target) return json(404, { error: 'User not found' });
+
+  if (type === 'none') {
+    await query('update profiles set blocked = false, suspended_until = null where id = :id', { id: targetId });
+    return json(200, { ok: true });
+  }
+  if (type === 'block') {
+    await query('update profiles set blocked = true, suspended_until = null where id = :id', { id: targetId });
+    return json(200, { ok: true });
+  }
+
+  const hours = Number(body.hours);
+  if (!Number.isFinite(hours) || hours <= 0 || hours > MAX_SUSPEND_HOURS) {
+    return json(400, { error: 'Enter a valid number of hours to suspend for' });
+  }
+  const suspendedUntil = new Date(Date.now() + hours * 3600 * 1000).toISOString();
+  await query(
+    'update profiles set blocked = false, suspended_until = :suspendedUntil::timestamptz where id = :id',
+    { suspendedUntil, id: targetId }
+  );
+  return json(200, { ok: true, suspendedUntil });
+}
+
 async function deleteAdminUser(userId, targetId) {
   if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
   if (targetId === userId) return json(400, { error: 'Use Account settings to delete your own account' });
@@ -252,7 +506,7 @@ async function deleteAdminUser(userId, targetId) {
   const target = await queryOne('select email from users where id = :id', { id: targetId });
   if (!target) return json(404, { error: 'User not found' });
 
-  // profiles/notifications all cascade from users, but we
+  // profiles/notifications/strict_mode_apps all cascade from users, but we
   // delete profiles explicitly first (same pattern as the self-service
   // deleteAccount flow) so a Cognito failure below can't leave a profile
   // pointing at a users row that's about to disappear anyway.
@@ -313,11 +567,21 @@ async function reviewTutorRequest(userId, targetId, body) {
 }
 
 async function listNotifications(userId) {
+  // A broadcast (recipient_id is null) only reaches this viewer if neither
+  // filter column is set, or each set filter matches their own profile —
+  // see the migration comment on notifications.target_occupation/
+  // target_school_id for what null vs. set means on each side.
+  const self = await queryOne('select occupation, school_id from profiles where id = :id', { id: userId });
   const { rows: notifications } = await query(
     `select id, message, created_at, recipient_id, sender_id from notifications
-     where recipient_id is null or recipient_id = :id
+     where recipient_id = :id
+        or (
+          recipient_id is null
+          and (target_occupation is null or target_occupation = :occupation)
+          and (target_school_id is null or target_school_id = :schoolId)
+        )
      order by created_at desc limit 100`,
-    { id: userId }
+    { id: userId, occupation: self?.occupation ?? null, schoolId: self?.school_id ?? null }
   );
   const { rows: reads } = await query('select notification_id from notification_reads where user_id = :id', { id: userId });
   const readIds = new Set(reads.map((r) => r.notification_id));
@@ -344,9 +608,28 @@ async function listSentNotifications(userId) {
 
 async function sendNotification(userId, body) {
   if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
-  await query('insert into notifications (sender_id, recipient_id, message) values (:sender, :recipient, :message)', {
-    sender: userId, recipient: body.recipientId ?? null, message: body.message,
-  });
+
+  const targetOccupation = body.targetOccupation ? String(body.targetOccupation).trim().toLowerCase() : null;
+  if (targetOccupation && !OCCUPATIONS.includes(targetOccupation)) {
+    return json(400, { error: 'Invalid target occupation' });
+  }
+  // A specific recipient is always exactly that one person — the
+  // occupation/school filters only ever narrow a broadcast, so they're
+  // dropped rather than silently ignored when recipientId is set.
+  const recipientId = body.recipientId ?? null;
+  const targetSchoolId = recipientId ? null : (body.targetSchoolId ?? null);
+
+  await query(
+    `insert into notifications (sender_id, recipient_id, message, target_occupation, target_school_id)
+     values (:sender, :recipient, :message, :targetOccupation, :targetSchoolId)`,
+    {
+      sender: userId,
+      recipient: recipientId,
+      message: body.message,
+      targetOccupation: recipientId ? null : targetOccupation,
+      targetSchoolId,
+    }
+  );
   return json(201, { ok: true });
 }
 
@@ -425,11 +708,49 @@ async function clearConsultRequest(userId, id) {
   return json(200, { ok: true });
 }
 
-// Any signed-in user can view the gallery; only a mod can add to or remove
-// from it (see isAdmin — mods are the only role that gate holds true for).
+// Any signed-in user can submit a suggestion; only mods and CAP educators
+// can read the list (see isModOrCapTutor). Every mod/educator sees every
+// suggestion until they personally clear it — same per-recipient
+// dismissal pattern as consult_request_clears, not a delete.
+async function createSuggestion(userId, body) {
+  const message = String(body.message || '').trim();
+  if (!message) return json(400, { error: 'A message is required' });
+  await query('insert into suggestions (user_id, message) values (:userId, :message)', { userId, message });
+  return json(201, { ok: true });
+}
+
+async function listSuggestions(userId) {
+  if (!(await isModOrCapTutor(userId))) return json(403, { error: 'Forbidden' });
+  const { rows } = await query(
+    `select s.id, s.message, s.created_at, p.full_name
+     from suggestions s
+     join profiles p on p.id = s.user_id
+     where not exists (
+       select 1 from suggestion_clears x where x.suggestion_id = s.id and x.user_id = :userId
+     )
+     order by s.created_at desc
+     limit 200`,
+    { userId }
+  );
+  return json(200, { suggestions: rows });
+}
+
+async function clearSuggestion(userId, id) {
+  if (!(await isModOrCapTutor(userId))) return json(403, { error: 'Forbidden' });
+  await query(
+    `insert into suggestion_clears (suggestion_id, user_id) values (:id, :userId)
+     on conflict (suggestion_id, user_id) do nothing`,
+    { id, userId }
+  );
+  return json(200, { ok: true });
+}
+
+// Any signed-in user can view the gallery; only a mod can add to, remove
+// from, or reorder it (see isAdmin — mods are the only role that gate holds
+// true for).
 async function listGalleryPhotos() {
   const { rows } = await query(
-    `select id, s3_key, uploaded_by, created_at from gallery_photos order by created_at desc limit 200`
+    `select id, s3_key, uploaded_by, created_at from gallery_photos order by position asc, created_at desc limit 200`
   );
   const photos = await Promise.all(rows.map(async (r) => ({
     id: r.id,
@@ -445,13 +766,38 @@ async function uploadGalleryPhoto(userId, body) {
   if (!body.imageBase64) return json(400, { error: 'imageBase64 is required' });
 
   const key = await uploadGalleryImage(userId, body.imageBase64, body.mimeType);
+  // One below the current front of the list, so a freshly uploaded photo —
+  // or each photo in a multi-select batch, uploaded one request at a time —
+  // always lands at the very front, newest last.
+  const { min } = await queryOne('select coalesce(min(position), 0) as min from gallery_photos');
   const row = await queryOne(
-    `insert into gallery_photos (s3_key, uploaded_by) values (:key, :userId)
+    `insert into gallery_photos (s3_key, uploaded_by, position) values (:key, :userId, :position)
      returning id, s3_key, uploaded_by, created_at`,
-    { key, userId }
+    { key, userId, position: min - 1 }
   );
   const url = await getSignedUrl(s3, new GetObjectCommand({ Bucket: GALLERY_BUCKET, Key: row.s3_key }), { expiresIn: 3600 });
   return json(201, { photo: { id: row.id, uploadedBy: row.uploaded_by, createdAt: row.created_at, url } });
+}
+
+// Mod drags photos into a new order in the Gallery tab's grid (see
+// GalleryPage's long-press reorder). Mirrors reorderServices: the full set
+// of ids must match exactly, or the client's view is stale and should
+// refetch before retrying.
+async function reorderGalleryPhotos(userId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+
+  const orderedIds = Array.isArray(body.orderedIds) ? body.orderedIds.map(String) : [];
+  if (orderedIds.length === 0) return json(400, { error: 'orderedIds is required' });
+
+  const { rows } = await query('select id from gallery_photos');
+  const existingIds = new Set(rows.map((r) => r.id));
+  const isExactMatch = orderedIds.length === existingIds.size && orderedIds.every((id) => existingIds.has(id));
+  if (!isExactMatch) return json(409, { error: 'The gallery changed — reload and try again.' });
+
+  await Promise.all(
+    orderedIds.map((id, index) => query('update gallery_photos set position = :position where id = :id', { position: index, id }))
+  );
+  return json(200, { ok: true });
 }
 
 async function deleteGalleryPhoto(userId, photoId) {
@@ -579,43 +925,333 @@ async function deleteHomeBanner(userId) {
   return json(200, { ok: true });
 }
 
+// ---- director quotes --------------------------------------------------
+// School directors (occupation = 'school_director', self-declared at
+// sign-up like teacher/school_staff — no mod approval needed) can deploy a
+// quotation into a shared FIFO queue; one gets promoted to "today's quote"
+// per calendar day, oldest submission first. A quote only ever gets one
+// turn: once its day is over, it's deleted from the database and the next
+// one in the queue is pushed up to take its place. A director can also
+// edit or delete any of their own queued quotes (including today's) before
+// that happens. See the schema.sql comment on
+// director_quotes/director_quote_schedule for the full shape.
+
+async function isDirector(userId) {
+  const row = await queryOne('select occupation from profiles where id = :id', { id: userId });
+  return !!row && String(row.occupation).toLowerCase() === 'school_director';
+}
+
+// The only writer of director_quote_schedule. Idempotent and safe under
+// concurrent callers: it only ever inserts today's row once (ON CONFLICT DO
+// NOTHING), so two requests racing to be "first to ask today" both end up
+// agreeing on whichever one actually won the insert.
+//
+// Each quote gets exactly one turn: the first time anyone asks on a new
+// calendar day (no schedule row for `today` yet), whichever quote was
+// showing most recently has now finished its day, so it's deleted from
+// director_quotes — cascading to its own director_quote_schedule row —
+// before the next quote in the queue is picked to take its place.
+async function getOrAssignTodaysDirectorQuote() {
+  const today = todayLocalISODate();
+  const existing = await queryOne(
+    `select dq.id, dq.display_name, dq.school_name, dq.quote_text
+     from director_quote_schedule s join director_quotes dq on dq.id = s.quote_id
+     where s.shown_date = :today`,
+    { today }
+  );
+  if (existing) return existing;
+
+  const { rows: queue } = await query(
+    `select id, display_name, school_name, quote_text from director_quotes order by submitted_at asc`
+  );
+
+  const last = await queryOne('select quote_id from director_quote_schedule order by shown_date desc limit 1');
+  let lastIndex = -1;
+  if (last) {
+    lastIndex = queue.findIndex((q) => q.id === last.quote_id);
+    await query('delete from director_quotes where id = :id', { id: last.quote_id });
+    if (lastIndex !== -1) queue.splice(lastIndex, 1);
+  }
+  if (queue.length === 0) return null;
+
+  const chosen = queue[lastIndex === -1 ? 0 : lastIndex % queue.length];
+
+  await query(
+    `insert into director_quote_schedule (shown_date, quote_id) values (:today, :quoteId)
+     on conflict (shown_date) do nothing`,
+    { today, quoteId: chosen.id }
+  );
+  return await queryOne(
+    `select dq.id, dq.display_name, dq.school_name, dq.quote_text
+     from director_quote_schedule s join director_quotes dq on dq.id = s.quote_id
+     where s.shown_date = :today`,
+    { today }
+  );
+}
+
+// Any signed-in user — the Home quote card falls back to the static
+// rotation (constants/quotes.js) client-side whenever this comes back null.
+async function getQuoteOfDay() {
+  const quote = await getOrAssignTodaysDirectorQuote();
+  if (!quote) return json(200, { quote: null });
+  return json(200, { quote: { text: quote.quote_text, displayName: quote.display_name, schoolName: quote.school_name } });
+}
+
+// A director's own queue: every quote they've ever deployed, each with how
+// many days until its next turn (0 = showing today). Resolves today's slot
+// first so currentIndex below is always valid whenever the queue isn't empty.
+async function listMyDirectorQuotes(userId) {
+  if (!(await isDirector(userId))) return json(403, { error: 'Forbidden' });
+
+  const todays = await getOrAssignTodaysDirectorQuote();
+  const { rows: queue } = await query('select id from director_quotes order by submitted_at asc');
+  const n = queue.length;
+  const currentIndex = todays ? queue.findIndex((q) => q.id === todays.id) : -1;
+
+  const { rows: mine } = await query(
+    'select id, quote_text, submitted_at from director_quotes where user_id = :userId order by submitted_at asc',
+    { userId }
+  );
+  const quotes = mine.map((q) => {
+    const myIndex = queue.findIndex((x) => x.id === q.id);
+    let daysUntilShown = null;
+    if (currentIndex !== -1) {
+      daysUntilShown = myIndex >= currentIndex ? myIndex - currentIndex : n - currentIndex + myIndex;
+    }
+    return { id: q.id, quoteText: q.quote_text, submittedAt: q.submitted_at, daysUntilShown };
+  });
+  return json(200, { quotes });
+}
+
+async function createDirectorQuote(userId, body) {
+  const self = await queryOne(
+    'select occupation, director_display_name, director_school_name from profiles where id = :id',
+    { id: userId }
+  );
+  if (!self || String(self.occupation).toLowerCase() !== 'school_director') return json(403, { error: 'Forbidden' });
+  if (!self.director_display_name || !self.director_school_name) {
+    return json(400, { error: 'Save your display name and school first' });
+  }
+  const quoteText = String(body.quoteText || '').trim();
+  if (!quoteText) return json(400, { error: 'Quotation text is required' });
+  if (quoteText.length > 500) return json(400, { error: 'Keep the quotation under 500 characters' });
+
+  await query(
+    `insert into director_quotes (user_id, display_name, school_name, quote_text)
+     values (:userId, :displayName, :schoolName, :quoteText)`,
+    { userId, displayName: self.director_display_name, schoolName: self.director_school_name, quoteText }
+  );
+  return json(201, { ok: true });
+}
+
+// A director can edit the text of any quote they themselves deployed,
+// including today's — the queue/rotation position is untouched.
+async function updateDirectorQuote(userId, quoteId, body) {
+  const existing = await queryOne(
+    'select id from director_quotes where id = :id and user_id = :userId',
+    { id: quoteId, userId }
+  );
+  if (!existing) return json(404, { error: 'Quotation not found' });
+
+  const quoteText = String(body.quoteText || '').trim();
+  if (!quoteText) return json(400, { error: 'Quotation text is required' });
+  if (quoteText.length > 500) return json(400, { error: 'Keep the quotation under 500 characters' });
+
+  await query('update director_quotes set quote_text = :quoteText where id = :id', { id: quoteId, quoteText });
+  return json(200, { ok: true });
+}
+
+// A director can delete any quote they themselves deployed, including
+// today's — on delete cascade also drops its director_quote_schedule row,
+// so the next ask of /quote-of-day just picks up the next one in the queue.
+async function deleteDirectorQuote(userId, quoteId) {
+  const existing = await queryOne(
+    'select id from director_quotes where id = :id and user_id = :userId',
+    { id: quoteId, userId }
+  );
+  if (!existing) return json(404, { error: 'Quotation not found' });
+
+  await query('delete from director_quotes where id = :id', { id: quoteId });
+  return json(200, { ok: true });
+}
+
 // Any signed-in user can browse books; only a mod can upload one (see
 // isAdmin). access_count/has_access are derived from book_access so every
 // user sees how many people bought/read a book, and whether they themselves
 // already have access to it.
+// Every category currently in use, derived straight from books.category —
+// there's no separate lookup table, so a brand-new category typed on
+// upload (see uploadBook) appears here the moment that book is saved.
+async function listBookCategories() {
+  const { rows } = await query('select distinct category from books order by category');
+  return json(200, { categories: rows.map((r) => r.category) });
+}
+
+// Renames a category across every book that uses it — or, if `to` is
+// already an existing category, merges `from` into it (every book just
+// moves to that name, same as a rename). Mod-only, since this reshapes
+// what every reader sees on the Books page.
+async function renameBookCategory(userId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const from = String(body.from || '').trim();
+  const to = String(body.to || '').trim();
+  if (!from || !to) return json(400, { error: 'Both the old and new category names are required' });
+  if (from === to) return json(200, { ok: true });
+  const { numberOfRecordsUpdated } = await query(
+    'update books set category = :to where category = :from',
+    { from, to }
+  );
+  return json(200, { ok: true, updated: numberOfRecordsUpdated });
+}
+
+// The Data API hands json_agg back as either a parsed array or a JSON
+// string depending on the column type it infers, so both are accepted. A
+// book with no edition rows at all (impossible after the backfill, but not
+// worth crashing over) is reported as its own single edition.
+function parseEditions(raw, book) {
+  let list = raw;
+  if (typeof list === 'string') {
+    try { list = JSON.parse(list); } catch { list = null; }
+  }
+  if (!Array.isArray(list) || !list.length) {
+    return [{ language: book.language, description: book.description ?? null, coverKey: book.cover_key }];
+  }
+  return list.map((e) => ({
+    language: e.language,
+    description: e.description ?? book.description ?? null,
+    // Each edition was uploaded with its own cover (book_editions.cover_key
+    // is NOT NULL), so a translation can show its own artwork instead of
+    // the primary language's. Older rows written before that column existed
+    // fall back to the book's cover rather than signing a null key.
+    coverKey: e.cover_key ?? book.cover_key,
+  }));
+}
+
+// Turns parseEditions' cover *keys* into signed URLs, which is the shape
+// every client renders. Kept separate because signing is async and the
+// parse above is used to derive `languages` too, where the URLs are waste.
+async function signEditions(editions) {
+  return await Promise.all(
+    editions.map(async ({ coverKey, ...edition }) => ({
+      ...edition,
+      coverUrl: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: coverKey }), {
+        expiresIn: 3600,
+      }),
+    }))
+  );
+}
+
 async function listBooks(userId) {
+  const freeForMod = await isAdmin(userId);
   const { rows } = await query(
-    `select b.id, b.title, b.description, b.language, b.is_free, b.price, b.cover_key, b.created_at, b.uploaded_by,
+    `select b.id, b.title, b.description, b.language, b.category, b.is_free, b.price, b.download_price, b.delivery_cost, b.cover_key, b.created_at, b.uploaded_by,
             count(ba.user_id) as access_count,
-            bool_or(ba.user_id = :userId) as has_access
+            bool_or(ba.user_id = :userId) as has_access,
+            bool_or(bd.user_id = :userId) as has_download_access,
+            exists (
+              select 1 from book_bundle_items bi
+              join book_bundles bb on bb.id = bi.bundle_id
+              where bi.book_id = b.id and bb.download_price is not null
+            ) as has_bundle_download,
+            max(cgr.override_price) as gift_price,
+            max(cgd.override_price) as gift_download_price,
+            -- Which languages this book exists in. A correlated subquery
+            -- rather than another join: book_access above already
+            -- multiplies the row set, and a join here would multiply it
+            -- again and inflate access_count.
+            --
+            -- string_agg, not array_agg, because this comes back through
+            -- the Data API's JSON formatter and a delimited string is
+            -- unambiguous there. The labels are a fixed list
+            -- (constants/languages.js) with no '|' in any of them.
+            (select json_agg(json_build_object('language', be.language,
+                                                'description', be.description,
+                                                'cover_key', be.cover_key)
+                              order by be.created_at)
+               from book_editions be where be.book_id = b.id) as editions
      from books b
      left join book_access ba on ba.book_id = b.id
+     left join book_downloads bd on bd.book_id = b.id and bd.user_id = :userId
+     left join content_gifts cgr on cgr.content_type = 'book' and cgr.access_kind = 'read'
+       and cgr.content_id = b.id and cgr.user_id = :userId
+     left join content_gifts cgd on cgd.content_type = 'book' and cgd.access_kind = 'download'
+       and cgd.content_id = b.id and cgd.user_id = :userId
      group by b.id
-     order by b.created_at desc
-     limit 200`,
+     -- The mod-set order wins; created_at only breaks ties between books
+     -- that have never been dragged (the backfill in schema.sql seeded
+     -- position newest-first, and uploadBook puts a new book below the
+     -- current minimum, so an untouched library still reads newest-first).
+     order by b.position asc, b.created_at desc
+     limit 500`,
     { userId }
   );
-  const books = await Promise.all(rows.map(async (r) => ({
-    id: r.id,
-    title: r.title,
-    description: r.description,
-    language: r.language,
-    isFree: r.is_free,
-    price: r.price == null ? null : Number(r.price),
-    coverUrl: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: r.cover_key }), { expiresIn: 3600 }),
-    createdAt: r.created_at,
-    uploadedBy: r.uploaded_by,
-    accessCount: Number(r.access_count) || 0,
-    hasAccess: !!r.has_access,
-  })));
+  const books = await Promise.all(rows.map(async (r) => {
+    const editions = parseEditions(r.editions, r);
+    return {
+      id: r.id,
+      title: r.title,
+      description: r.description,
+      language: r.language,
+      // Every language this book can be read in, the primary one included.
+      // Older clients ignore this and keep using `language` above, which
+      // still names the primary edition — which is also the one `coverUrl`
+      // shows and the one openBook serves when asked for no language in
+      // particular.
+      languages: editions.map((e) => e.language),
+      // Paired with `languages`: each edition's own blurb and its own cover,
+      // both falling back to the book's when a translation never got one of
+      // its own. The website swaps both as soon as a language is picked.
+      editions: await signEditions(editions),
+      category: r.category,
+      isFree: r.is_free,
+      price: r.price == null ? null : Number(r.price),
+      downloadPrice: r.download_price == null ? null : Number(r.download_price),
+      // Null means a mod hasn't offered this book for physical delivery at
+      // all (see the book-cart-order functions below) — same convention as
+      // downloadPrice.
+      deliveryCost: r.delivery_cost == null ? null : Number(r.delivery_cost),
+      // A mod-gifted discount on this user's next purchase — only
+      // meaningful while hasAccess/hasDownloadAccess (respectively) is
+      // still false; see content_gifts' own comment in schema.sql.
+      giftPrice: r.gift_price == null ? null : Number(r.gift_price),
+      giftDownloadPrice: r.gift_download_price == null ? null : Number(r.gift_download_price),
+      coverUrl: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: r.cover_key }), { expiresIn: 3600 }),
+      createdAt: r.created_at,
+      uploadedBy: r.uploaded_by,
+      accessCount: Number(r.access_count) || 0,
+      freeForMod,
+      hasAccess: freeForMod || !!r.has_access,
+      hasDownloadAccess: (freeForMod && (r.download_price != null || r.has_bundle_download)) || !!r.has_download_access,
+    };
+  }));
   return json(200, { books });
 }
 
-// Neither the PDF (up to 25 MB) nor the cover image ever pass through
-// Lambda — well past the ~6 MB synchronous Lambda payload limit for the
-// PDF, and just for consistency for the cover — the client PUTs both
-// straight to S3 using these presigned URLs, then calls uploadBook with
-// the resulting keys to create the DB row.
+// Mod drags books into a new order in the Read E Books grid (see
+// BooksPage's long-press reorder). Mirrors reorderGalleryPhotos exactly.
+async function reorderBooks(userId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+
+  const orderedIds = Array.isArray(body.orderedIds) ? body.orderedIds.map(String) : [];
+  if (orderedIds.length === 0) return json(400, { error: 'orderedIds is required' });
+
+  const { rows } = await query('select id from books');
+  const existingIds = new Set(rows.map((r) => r.id));
+  const isExactMatch = orderedIds.length === existingIds.size && orderedIds.every((id) => existingIds.has(id));
+  if (!isExactMatch) return json(409, { error: 'The book list changed — reload and try again.' });
+
+  await Promise.all(
+    orderedIds.map((id, index) => query('update books set position = :position where id = :id', { position: index, id }))
+  );
+  return json(200, { ok: true });
+}
+
+// Neither the PDF (no size cap — mods can upload a book of any size) nor
+// the cover image ever pass through Lambda — well past the ~6 MB
+// synchronous Lambda payload limit for the PDF, and just for consistency
+// for the cover — the client PUTs both straight to S3 using these
+// presigned URLs, then calls uploadBook with the resulting keys to create
+// the DB row.
 async function presignBookUpload(userId, body) {
   if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
   if (!BOOKS_BUCKET) throw new Error('BOOKS_BUCKET is not configured');
@@ -625,12 +1261,64 @@ async function presignBookUpload(userId, body) {
   const ext = isCover ? (contentType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'jpg') : 'pdf';
   const prefix = isCover ? 'book-covers' : 'books';
   const key = `${prefix}/${userId}-${Date.now()}.${ext}`;
+  // Covers are small and quick, same 5-minute expiry as before. PDFs have
+  // no size cap any more, so a big one on a slow connection gets the same
+  // longer expiry presignVideoUpload gives large clips, rather than risking
+  // the signed URL expiring mid-upload.
+  const expiresIn = isCover ? 300 : 1800;
   const uploadUrl = await getSignedUrl(
     s3,
     new PutObjectCommand({ Bucket: BOOKS_BUCKET, Key: key, ContentType: contentType }),
-    { expiresIn: 300 }
+    { expiresIn }
   );
   return json(200, { key, uploadUrl });
+}
+
+// Validates the optional `editions` array an upload/edit may carry — the
+// extra languages of the same book, each with its own PDF and cover.
+// Returns a clean array, or an error string for the caller to 400 with
+// (rather than throwing, so the message reaches the form that caused it).
+//
+// `primaryLanguage` is the book's own language: it is already an edition,
+// so listing it again would collide on the (book_id, language) unique key.
+// Catching it here turns a 500 into a sentence the uploader can act on.
+function parseBookEditions(raw, primaryLanguage) {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) return 'editions must be a list';
+
+  const out = [];
+  const seen = new Set([primaryLanguage]);
+  for (const e of raw) {
+    const language = String(e?.language || '').trim();
+    const s3Key = String(e?.s3Key || '').trim();
+    const coverKey = String(e?.coverKey || '').trim();
+    // Optional: a translation usually wants its blurb in its own language,
+    // but an edition with none falls back to the book's own description
+    // rather than showing an empty panel.
+    const description = String(e?.description || '').trim();
+    if (!language) return 'Choose a language for every added edition';
+    if (!s3Key) return `Add a PDF for the ${language} edition`;
+    if (!coverKey) return `Add a cover for the ${language} edition`;
+    if (seen.has(language)) return `This book already has a ${language} edition`;
+    seen.add(language);
+    out.push({ language, s3Key, coverKey, description: description || null });
+  }
+  return out;
+}
+
+// Written one statement at a time rather than as a single multi-row insert:
+// the RDS Data API takes named parameters, not arrays, so a variable-length
+// VALUES list would have to be built by string concatenation. A handful of
+// round trips for a handful of editions is the cheaper trade.
+async function insertBookEditions(bookId, editions) {
+  for (const e of editions) {
+    await query(
+      `insert into book_editions (book_id, language, s3_key, cover_key, description)
+       values (:bookId, :language, :s3Key, :coverKey, :description)
+       on conflict (book_id, language) do nothing`,
+      { bookId, language: e.language, s3Key: e.s3Key, coverKey: e.coverKey, description: e.description ?? null }
+    );
+  }
 }
 
 async function uploadBook(userId, body) {
@@ -639,36 +1327,88 @@ async function uploadBook(userId, body) {
   const title = String(body.title || '').trim();
   const description = String(body.description || '').trim();
   const language = String(body.language || '').trim();
+  const category = String(body.category || '').trim() || 'Uncategorized';
   const isFree = !!body.isFree;
   const price = isFree ? null : Number(body.price);
+  // Independent of isFree/price — gates downloading the PDF, not reading
+  // it. Left blank (null) means the mod isn't offering this book for
+  // download at all.
+  const downloadPrice = body.downloadPrice == null || body.downloadPrice === '' ? null : Number(body.downloadPrice);
+  // Independent of isFree/price/downloadPrice too — gates ordering a
+  // physical copy for delivery. Left blank (null) means not offered.
+  const deliveryCost = body.deliveryCost == null || body.deliveryCost === '' ? null : Number(body.deliveryCost);
   const key = String(body.s3Key || '').trim();
   const coverKey = String(body.coverKey || '').trim();
 
   if (!title) return json(400, { error: 'Title is required' });
   if (!language) return json(400, { error: 'Language is required' });
   if (!isFree && (!Number.isFinite(price) || price <= 0)) return json(400, { error: 'Enter a valid price' });
+  if (downloadPrice != null && (!Number.isFinite(downloadPrice) || downloadPrice <= 0)) {
+    return json(400, { error: 'Enter a valid download price, or leave it blank' });
+  }
+  if (deliveryCost != null && (!Number.isFinite(deliveryCost) || deliveryCost < 0)) {
+    return json(400, { error: 'Enter a valid delivery cost, or leave it blank' });
+  }
   if (!key) return json(400, { error: 'A PDF file is required' });
   if (!coverKey) return json(400, { error: 'A cover image is required' });
 
+  // Further languages of the same book, each with its own PDF and cover.
+  // Optional: a body with no `editions` is an ordinary single-language
+  // upload, which is what every older client sends.
+  const extraEditions = parseBookEditions(body.editions, language);
+  if (typeof extraEditions === 'string') return json(400, { error: extraEditions });
+
+  // One below the current front of the grid, so a freshly uploaded book
+  // always lands at the very front — same reasoning as uploadGalleryPhoto.
+  const { min } = await queryOne('select coalesce(min(position), 0) as min from books');
   const row = await queryOne(
-    `insert into books (title, description, language, is_free, price, s3_key, cover_key, uploaded_by)
-     values (:title, :description, :language, :isFree, :price, :key, :coverKey, :userId)
-     returning id, title, description, language, is_free, price, cover_key, created_at, uploaded_by`,
-    { title, description: description || null, language, isFree, price, key, coverKey, userId }
+    `insert into books (title, description, language, category, is_free, price, download_price, delivery_cost, s3_key, cover_key, uploaded_by, position)
+     values (:title, :description, :language, :category, :isFree, :price, :downloadPrice, :deliveryCost, :key, :coverKey, :userId, :position)
+     returning id, title, description, language, category, is_free, price, download_price, delivery_cost, cover_key, created_at, uploaded_by`,
+    { title, description: description || null, language, category, isFree, price, downloadPrice, deliveryCost, key, coverKey, userId, position: min - 1 }
   );
+
+  // The book's own language/s3_key/cover_key are the primary edition, and
+  // it gets a row here too so every edition lives in one place and nothing
+  // downstream has to special-case "the first one". `extraEditions` is
+  // whatever further languages the upload form collected, if any.
+  await insertBookEditions(row.id, [{ language, s3Key: key, coverKey, description: description || null }, ...extraEditions]);
+
+  await syncPlayCatalog(playCatalogForBook(row));
+
+  // Built from what was just inserted rather than read back, so the book
+  // the uploader is handed carries the same per-language covers/blurbs a
+  // listing would give it and the grid needs no refetch to show them.
+  const editions = await signEditions([
+    { language, description: description || null, coverKey },
+    ...extraEditions.map((e) => ({
+      language: e.language,
+      description: e.description ?? description ?? null,
+      coverKey: e.coverKey,
+    })),
+  ]);
+
   return json(201, {
     book: {
       id: row.id,
       title: row.title,
       description: row.description,
       language: row.language,
+      languages: editions.map((e) => e.language),
+      editions,
+      category: row.category,
       isFree: row.is_free,
       price: row.price == null ? null : Number(row.price),
+      downloadPrice: row.download_price == null ? null : Number(row.download_price),
+      deliveryCost: row.delivery_cost == null ? null : Number(row.delivery_cost),
+      giftPrice: null,
+      giftDownloadPrice: null,
       coverUrl: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: row.cover_key }), { expiresIn: 3600 }),
       createdAt: row.created_at,
       uploadedBy: row.uploaded_by,
       accessCount: 0,
       hasAccess: false,
+      hasDownloadAccess: false,
     },
   });
 }
@@ -685,21 +1425,46 @@ async function updateBook(userId, bookId, body) {
   const title = String(body.title || '').trim();
   const description = String(body.description || '').trim();
   const language = String(body.language || '').trim();
+  const category = String(body.category || '').trim() || 'Uncategorized';
   const isFree = !!body.isFree;
   const price = isFree ? null : Number(body.price);
+  const downloadPrice = body.downloadPrice == null || body.downloadPrice === '' ? null : Number(body.downloadPrice);
+  const deliveryCost = body.deliveryCost == null || body.deliveryCost === '' ? null : Number(body.deliveryCost);
   const coverKey = String(body.coverKey || existing.cover_key).trim();
 
   if (!title) return json(400, { error: 'Title is required' });
   if (!language) return json(400, { error: 'Language is required' });
   if (!isFree && (!Number.isFinite(price) || price <= 0)) return json(400, { error: 'Enter a valid price' });
+  if (downloadPrice != null && (!Number.isFinite(downloadPrice) || downloadPrice <= 0)) {
+    return json(400, { error: 'Enter a valid download price, or leave it blank' });
+  }
+  if (deliveryCost != null && (!Number.isFinite(deliveryCost) || deliveryCost < 0)) {
+    return json(400, { error: 'Enter a valid delivery cost, or leave it blank' });
+  }
+
+  // Languages being added by this edit. Checked against the book's existing
+  // editions as well as its primary language, so re-sending one the book
+  // already has is rejected with a sentence rather than silently ignored.
+  const addedEditions = parseBookEditions(body.editions, language);
+  if (typeof addedEditions === 'string') return json(400, { error: addedEditions });
+  if (addedEditions.length) {
+    const { rows: have } = await query(
+      'select language from book_editions where book_id = :bookId', { bookId }
+    );
+    const existingLanguages = new Set(have.map((r) => r.language));
+    const clash = addedEditions.find((e) => existingLanguages.has(e.language));
+    if (clash) return json(400, { error: `This book already has a ${clash.language} edition` });
+  }
 
   const row = await queryOne(
-    `update books set title = :title, description = :description, language = :language,
-       is_free = :isFree, price = :price, cover_key = :coverKey
+    `update books set title = :title, description = :description, language = :language, category = :category,
+       is_free = :isFree, price = :price, download_price = :downloadPrice, delivery_cost = :deliveryCost, cover_key = :coverKey
      where id = :id
-     returning id, title, description, language, is_free, price, cover_key, created_at, uploaded_by`,
-    { title, description: description || null, language, isFree, price, coverKey, id: bookId }
+     returning id, title, description, language, category, is_free, price, download_price, delivery_cost, cover_key, created_at, uploaded_by`,
+    { title, description: description || null, language, category, isFree, price, downloadPrice, deliveryCost, coverKey, id: bookId }
   );
+
+  await syncPlayCatalog(playCatalogForBook(row));
 
   if (coverKey !== existing.cover_key) {
     // Best-effort — an orphaned old cover just leaks storage, same as the
@@ -709,14 +1474,51 @@ async function updateBook(userId, bookId, body) {
     });
   }
 
+  // An edit can add languages the book did not have. It cannot replace an
+  // existing edition's PDF, for the same reason it cannot replace the
+  // primary one: re-upload the book instead. ON CONFLICT DO NOTHING in
+  // insertBookEditions makes re-sending an existing language a no-op.
+  //
+  // The primary edition's own row is kept in step with the metadata above,
+  // since editing a book can change its language, and leaving the old row
+  // behind would offer a language whose PDF is now filed under another.
+  await query(
+    `update book_editions set language = :language
+      where book_id = :bookId and s3_key = (select s3_key from books where id = :bookId)`,
+    { bookId, language }
+  );
+  await insertBookEditions(bookId, addedEditions);
+
+  const { rows: editionRows } = await query(
+    'select language, description, cover_key from book_editions where book_id = :bookId order by created_at',
+    { bookId }
+  );
+  const editions = await signEditions(
+    editionRows.length
+      ? editionRows.map((e) => ({
+          language: e.language,
+          description: e.description ?? row.description ?? null,
+          coverKey: e.cover_key,
+        }))
+      : [{ language: row.language, description: row.description ?? null, coverKey: row.cover_key }]
+  );
+
   return json(200, {
     book: {
       id: row.id,
       title: row.title,
       description: row.description,
       language: row.language,
+      languages: editions.map((e) => e.language),
+      // Returned alongside `languages` so a book that just gained an
+      // edition shows that edition's cover straight away, without the
+      // grid having to refetch the whole list first.
+      editions,
+      category: row.category,
       isFree: row.is_free,
       price: row.price == null ? null : Number(row.price),
+      downloadPrice: row.download_price == null ? null : Number(row.download_price),
+      deliveryCost: row.delivery_cost == null ? null : Number(row.delivery_cost),
       coverUrl: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: row.cover_key }), { expiresIn: 3600 }),
       createdAt: row.created_at,
       uploadedBy: row.uploaded_by,
@@ -733,10 +1535,25 @@ async function deleteBook(userId, bookId) {
   const book = await queryOne('select s3_key, cover_key from books where id = :id', { id: bookId });
   if (!book) return json(404, { error: 'Book not found' });
 
+  // Read before the delete: book_editions cascades off books, so after the
+  // row is gone there is nothing left to tell us which files to clean up,
+  // and every extra language's PDF and cover would sit in the bucket
+  // forever. The primary edition's keys appear here too (it has its own
+  // row), hence the Set.
+  const { rows: editions } = await query(
+    'select s3_key, cover_key from book_editions where book_id = :bookId', { bookId }
+  );
+
   await query('delete from books where id = :id', { id: bookId });
 
+  const keys = new Set([book.s3_key, book.cover_key]);
+  for (const e of editions) {
+    keys.add(e.s3_key);
+    keys.add(e.cover_key);
+  }
+
   await Promise.all(
-    [book.s3_key, book.cover_key].map((key) =>
+    [...keys].map((key) =>
       s3.send(new DeleteObjectCommand({ Bucket: BOOKS_BUCKET, Key: key })).catch((err) => {
         console.error('deleteBook: failed to delete S3 object', key, err);
       })
@@ -745,11 +1562,395 @@ async function deleteBook(userId, bookId) {
   return json(200, { ok: true });
 }
 
+// A mod-gifted discount (content_gifts — see its comment in schema.sql)
+// active for this exact user/content/access combo, if any. Used instead of
+// the content's own list price when starting a Razorpay order; "free"
+// gifts never go through here at all since they grant access directly
+// (see postContentGift) without the user ever paying anything.
+async function getActiveGiftPrice(contentType, contentId, accessKind, userId) {
+  const row = await queryOne(
+    `select override_price from content_gifts
+     where content_type = :contentType and content_id = :contentId and access_kind = :accessKind and user_id = :userId`,
+    { contentType, contentId, accessKind, userId }
+  );
+  return row ? Number(row.override_price) : null;
+}
+
+// A gifted discount is spent the moment it's actually used to complete a
+// purchase — called right after granting access in each verify* function
+// below, so the same discount can't be reused for a second purchase (moot
+// for a permanent unlock, but keeps content_gifts from accumulating stale
+// rows forever).
+async function clearContentGift(contentType, contentId, accessKind, userId) {
+  await query(
+    'delete from content_gifts where content_type = :contentType and content_id = :contentId and access_kind = :accessKind and user_id = :userId',
+    { contentType, contentId, accessKind, userId }
+  );
+}
+
+// Logs every Razorpay order the moment it's created (status 'pending') so
+// the mod revenue dashboard can report pending/failed attempts — nothing
+// tracked those before this table existed. `amountPaise` is whatever was
+// just sent to Razorpay's own orders API, so it's stored back in rupees.
+async function recordPaymentOrder(userId, category, referenceId, amountPaise, razorpayOrderId) {
+  await query(
+    `insert into payment_orders (user_id, category, reference_id, amount, razorpay_order_id)
+     values (:userId, :category, :referenceId, :amount, :razorpayOrderId)`,
+    { userId, category, referenceId: referenceId ?? null, amount: amountPaise / 100, razorpayOrderId }
+  );
+}
+
+// Called from each verify* function once Razorpay's own order status is
+// known to be genuinely final — 'paid' right before granting access, or
+// 'failed' when Razorpay reports the order as anything but paid. Never
+// called on a signature mismatch alone (that only proves a malformed/
+// forged request, not that a real order actually failed).
+async function markPaymentOrderStatus(razorpayOrderId, status) {
+  await query(
+    `update payment_orders set status = :status, updated_at = now() where razorpay_order_id = :razorpayOrderId`,
+    { status, razorpayOrderId }
+  );
+}
+
+// =====================================================================
+// GOOGLE PLAY BILLING
+//
+// Google Play requires its own billing system for digital content bought
+// inside the Android app, so books, book downloads, videos and Career
+// Planner credits each gained a play-order/play-verify pair alongside the
+// Razorpay pair above. The Razorpay routes stay exactly as they were —
+// the web app still uses them, as do the flows Play's policy exempts (and
+// in the case of the physical book cart and shop, actively forbids from
+// using Play Billing): delivery, donations and consultations.
+//
+// The shape deliberately mirrors the Razorpay flow so the two read the
+// same way:
+//   createXOrder  -> startPlayOrder     (what may be bought, and for how much)
+//   verifyX       -> completePlayPurchase (what was actually paid, per Play)
+// =====================================================================
+
+// Fixed rupee amounts the Career Planner credit packs are sold at. Play
+// cannot charge an arbitrary typed-in amount the way Razorpay could, so
+// the free-text credits box became a pack picker; this list is the
+// server-side copy of CREDIT_PACKS in constants/careerPlannerModels.js.
+const CREDIT_PACK_RUPEES = [50, 100, 250, 500];
+
+// Resolves a priced item to its Play product, creating or updating that
+// product on Play if the price mods typed in isn't published yet, and
+// recording what Play was last told so an unchanged price costs no API
+// call (Play caps modifications at 7,200/hour across the whole app).
+async function ensurePlayProduct({ category, referenceId, productId, rupees, title, description }) {
+  const paise = Math.round(Number(rupees) * 100);
+  if (!Number.isFinite(paise) || paise <= 0) return { error: 'This item is not priced' };
+
+  const purchaseOptionId = playPurchaseOptionId(paise);
+  const known = await queryOne(
+    'select 1 from play_products where product_id = :productId and purchase_option_id = :purchaseOptionId',
+    { productId, purchaseOptionId }
+  );
+
+  if (!known) {
+    try {
+      await ensurePlayPurchaseOption({ productId, paise, title, description });
+    } catch (error) {
+      console.error('Play catalog sync failed:', error.message);
+      return { error: 'This price is not available to buy yet — please try again shortly.' };
+    }
+    await query(
+      `insert into play_products (product_id, purchase_option_id, category, reference_id, amount)
+       values (:productId, :purchaseOptionId, :category, :referenceId, :amount)
+       on conflict (product_id, purchase_option_id) do update set amount = :amount, synced_at = now()`,
+      { productId, purchaseOptionId, category, referenceId: referenceId ?? null, amount: paise / 100 }
+    );
+  }
+
+  return { productId, purchaseOptionId, amount: paise / 100 };
+}
+
+// Publishes a book's or video's current prices to Play as soon as a mod
+// sets them, rather than waiting for the first person to try to buy it.
+// Play takes a few minutes to propagate a new product to devices, so
+// doing this at upload/edit time is what makes "type a price, people buy
+// it" actually work — startPlayOrder would otherwise turn the first
+// purchase attempt into a "not available yet".
+//
+// Best-effort on purpose: Play being unreachable must not stop a mod
+// saving their edit, and startPlayOrder re-ensures the product anyway.
+async function syncPlayCatalog(entries) {
+  if (!playConfigured()) return;
+
+  for (const entry of entries) {
+    if (entry.rupees == null || !(Number(entry.rupees) > 0)) continue;
+    try {
+      // ensurePlayProduct reports a Play-side failure by returning an
+      // error rather than throwing — it's the same shape startPlayOrder
+      // turns into a 503 — so the result has to be checked, not just the
+      // call wrapped. The catch is for the unexpected (a database error).
+      const { error } = await ensurePlayProduct(entry);
+      if (error) console.error(`Play catalog sync failed for ${entry.productId}: ${error}`);
+    } catch (error) {
+      console.error(`Play catalog sync failed for ${entry.productId}:`, error.message);
+    }
+  }
+}
+
+// The Play products a book needs: one for reading it, one for downloading
+// the PDF, each only when that price is actually set. The physical
+// delivery price is deliberately absent — delivery is a physical good,
+// which Play's payments policy forbids from using Play Billing at all.
+function playCatalogForBook(book) {
+  return [
+    {
+      category: 'book_purchase',
+      referenceId: book.id,
+      productId: playProductId('book', book.id),
+      rupees: book.is_free ? null : book.price,
+      title: book.title,
+      description: `Read "${book.title}" in the Vishwasampada app.`,
+    },
+    {
+      category: 'book_download',
+      referenceId: book.id,
+      productId: playProductId('bookdl', book.id),
+      rupees: book.download_price,
+      title: `${book.title} (download)`,
+      description: `Download the PDF of "${book.title}" to your device.`,
+    },
+  ];
+}
+
+// The four fixed credit packs. Unlike books and videos these have no
+// upload step to hang a sync off, and they never change, so the only
+// thing that publishes them is syncPlayCatalogAll below.
+function playCatalogForCreditPacks() {
+  return CREDIT_PACK_RUPEES.map((rupees) => {
+    const credits = Math.round(rupees * CREDITS_PER_RUPEE);
+    return {
+      category: 'career_credits',
+      referenceId: null,
+      productId: `credits_${rupees}`,
+      rupees,
+      title: `${credits} Career Planner credits`,
+      description: `Adds ${credits} credits to your Vishwasampada Career Planner balance.`,
+    };
+  });
+}
+
+// Publishes the whole catalog to Play in one pass — the credit packs, and
+// every book/video already priced before Play Billing existed (which have
+// no product until someone happens to edit them). Run once after deploying
+// Play Billing, and again any time Play and the database drift apart.
+//
+// Play caps catalog modifications at 7,200/hour; a catalog large enough to
+// approach that would need batching, which this deliberately doesn't do.
+async function syncPlayCatalogAll(userId) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  if (!playConfigured()) {
+    return json(503, { error: 'Google Play credentials are not configured.' });
+  }
+
+  const { rows: books } = await query(
+    'select id, title, is_free, price, download_price from books where (not is_free and price > 0) or download_price > 0'
+  );
+  const { rows: videos } = await query(
+    'select id, title, is_free, price from videos where not is_free and price > 0'
+  );
+
+  const entries = [
+    ...playCatalogForCreditPacks(),
+    ...books.flatMap(playCatalogForBook),
+    ...videos.flatMap(playCatalogForVideo),
+  ].filter((entry) => entry.rupees != null && Number(entry.rupees) > 0);
+
+  await syncPlayCatalog(entries);
+
+  // Reports what actually landed, per this server's own record of what
+  // Play accepted. syncPlayCatalog only logs its failures, so without this
+  // a partial sync would look identical to a complete one.
+  const published = [];
+  for (const entry of entries) {
+    const row = await queryOne(
+      'select 1 from play_products where product_id = :productId and purchase_option_id = :purchaseOptionId',
+      { productId: entry.productId, purchaseOptionId: playPurchaseOptionId(Math.round(Number(entry.rupees) * 100)) }
+    );
+    if (row) published.push(entry.productId);
+  }
+
+  return json(200, {
+    attempted: entries.length,
+    published: published.length,
+    failed: entries.filter((e) => !published.includes(e.productId)).map((e) => e.productId),
+  });
+}
+
+function playCatalogForVideo(video) {
+  return [
+    {
+      category: 'video_purchase',
+      referenceId: video.id,
+      productId: playProductId('video', video.id),
+      rupees: video.is_free ? null : video.price,
+      title: video.title,
+      description: `Watch "${video.title}" in the Vishwasampada app.`,
+    },
+  ];
+}
+
+// What the client needs to open the Play sheet. Unlike Razorpay there is
+// no server-side order to create — Play mints the purchase itself — so
+// nothing is written to payment_orders yet; a Play checkout the user
+// abandons leaves no trace to clean up, and the paid row is written by
+// completePlayPurchase below.
+async function startPlayOrder({ userId, category, referenceId, productId, rupees, title, description }) {
+  if (!playConfigured()) {
+    return json(503, { error: 'Payments are not set up yet — please check back soon.' });
+  }
+
+  const product = await ensurePlayProduct({ category, referenceId, productId, rupees, title, description });
+  if (product.error) return json(503, { error: product.error });
+
+  return json(200, {
+    productId: product.productId,
+    purchaseOptionId: product.purchaseOptionId,
+    obfuscatedAccountId: obfuscatedAccountId(userId),
+    amount: product.amount,
+  });
+}
+
+// The counterpart to each verify* function's signature check. A Play
+// purchaseToken is handed straight back to Google rather than verified
+// locally, and every claim the client could lie about is re-read from
+// that response: which product was bought, which price option, and whose
+// account bought it.
+//
+// `grant` runs only once per token. Play keeps handing the same token to
+// the client until it's consumed, so without the play_purchases primary
+// key a replayed token would re-run the grant — harmless for a permanent
+// unlock, but it would credit a Career Planner top-up over and over.
+async function completePlayPurchase({ userId, category, referenceId, productId, purchaseToken, grant }) {
+  if (!playConfigured()) {
+    return json(503, { error: 'Payments are not set up yet — please check back soon.' });
+  }
+  if (!purchaseToken) return json(400, { error: 'Missing payment details' });
+
+  let purchase;
+  try {
+    purchase = await getPlayPurchase(purchaseToken);
+  } catch (error) {
+    console.error('Play purchase lookup failed:', error.message);
+    return json(502, { error: 'Could not verify payment' });
+  }
+  if (!purchase) return json(400, { error: 'Payment verification failed' });
+
+  // A payment the user has to finish elsewhere (a UPI mandate, cash at a
+  // kiosk) lands here as PENDING. It isn't fraud and it isn't a failure —
+  // Play hands the token back once it settles — but it is emphatically
+  // not a completed purchase, so nothing is granted and nothing is
+  // recorded as paid.
+  //
+  // Deliberately *not* a 2xx: the app treats any 2xx as "verified" and
+  // would finish the transaction, consuming a purchase the user hasn't
+  // actually paid for yet and never granting them the content. Left
+  // unfinished instead, so recoverUnfinishedPlayPurchases picks it up on
+  // a later launch once Play reports it as PURCHASED.
+  if (purchase.state === 'PENDING') {
+    return json(409, {
+      pending: true,
+      error: 'Google Play is still confirming this payment. You will get access as soon as it clears.',
+    });
+  }
+  if (purchase.state !== 'PURCHASED') return json(400, { error: 'Payment not completed' });
+
+  // The token proves *a* purchase happened, not which one or by whom —
+  // exactly the replay hole the Razorpay verify functions close by
+  // re-reading the order's notes. Without the productId check a token
+  // from a ₹10 book could be posted against a ₹500 one.
+  if (purchase.productId !== productId) return json(400, { error: 'Payment verification failed' });
+  if (purchase.accountId !== obfuscatedAccountId(userId)) {
+    return json(400, { error: 'Payment verification failed' });
+  }
+
+  // Which of the product's prices was actually charged. This decides what
+  // gets recorded as revenue — and, for a credit pack, how many credits
+  // are granted — so it's read from Play's answer rather than the request.
+  //
+  // Not a security boundary: the productId and account checks above are
+  // what stop a token being spent on something it didn't pay for, and
+  // every option on a product belongs to that one item anyway. So a
+  // purchase Play reports without a purchase option (which the
+  // legacy-compatible buying path can do) falls back to the product's
+  // own published price rather than being rejected — rejecting it would
+  // mean taking the user's money and refusing them the content.
+  const priced = purchase.purchaseOptionId
+    ? await queryOne(
+        `select amount from play_products
+         where product_id = :productId and purchase_option_id = :purchaseOptionId`,
+        { productId, purchaseOptionId: purchase.purchaseOptionId }
+      )
+    : await queryOne(
+        `select amount from play_products where product_id = :productId
+         order by synced_at desc limit 1`,
+        { productId }
+      );
+
+  // Nothing published for this product at all: the client named a product
+  // this server never put on Play, so there is no price to trust.
+  if (!priced) return json(400, { error: 'Payment verification failed' });
+
+  const claimed = await queryOne(
+    `insert into play_purchases (purchase_token, user_id, product_id, category, reference_id, amount, play_order_id)
+     values (:purchaseToken, :userId, :productId, :category, :referenceId, :amount, :playOrderId)
+     on conflict (purchase_token) do nothing
+     returning purchase_token`,
+    {
+      purchaseToken,
+      userId,
+      productId,
+      category,
+      referenceId: referenceId ?? null,
+      amount: Number(priced.amount),
+      playOrderId: purchase.orderId ?? null,
+    }
+  );
+
+  if (claimed) {
+    await grant(Number(priced.amount));
+    await query(
+      `insert into payment_orders (user_id, category, reference_id, amount, provider, play_purchase_token, status)
+       values (:userId, :category, :referenceId, :amount, 'play', :purchaseToken, 'paid')`,
+      { userId, category, referenceId: referenceId ?? null, amount: Number(priced.amount), purchaseToken }
+    );
+  }
+
+  // Attempted on every call, not just the first: if the acknowledgement
+  // failed last time, a retry is the only chance to fix it before
+  // Google's three-day auto-refund revokes the purchase.
+  let acknowledged = purchase.acknowledged;
+  if (!acknowledged) {
+    try {
+      await acknowledgePlayPurchase(productId, purchaseToken);
+      acknowledged = true;
+    } catch (error) {
+      // The user has paid and has their content; losing the
+      // acknowledgement is a problem for us, not something to fail their
+      // purchase over. The row stays flagged unacknowledged so
+      // idx_play_purchases_unacked can find it.
+      console.error('Play acknowledgement failed:', error.message);
+    }
+  }
+  if (acknowledged) {
+    await query('update play_purchases set acknowledged = true where purchase_token = :purchaseToken', { purchaseToken });
+  }
+
+  return json(200, { ok: true, amount: Number(priced.amount) });
+}
+
 // Starts a Razorpay checkout for a priced book. The 503 guard stays even
 // now that RAZORPAY_KEY_ID/SECRET are set, so this fails with a clear
 // message instead of the client silently failing to open checkout if the
 // env vars are ever unset (e.g. a fresh environment/stage without them).
 async function createBookOrder(userId, bookId) {
+  if (await isAdmin(userId)) return json(400, { error: 'Books are included for moderators' });
   if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
     return json(503, { error: 'Payments are not set up yet — please check back soon.' });
   }
@@ -764,7 +1965,8 @@ async function createBookOrder(userId, bookId) {
   );
   if (owned) return json(400, { error: 'You already own this book' });
 
-  const amount = Math.round(Number(book.price) * 100); // Razorpay wants paise
+  const giftPrice = await getActiveGiftPrice('book', bookId, 'read', userId);
+  const amount = Math.round((giftPrice ?? Number(book.price)) * 100); // Razorpay wants paise
   const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
   const res = await fetch('https://api.razorpay.com/v1/orders', {
     method: 'POST',
@@ -778,6 +1980,7 @@ async function createBookOrder(userId, bookId) {
   });
   const order = await res.json();
   if (!res.ok) return json(502, { error: order?.error?.description || 'Could not start payment' });
+  await recordPaymentOrder(userId, 'book_purchase', bookId, amount, order.id);
 
   return json(200, { orderId: order.id, amount: order.amount, currency: order.currency, keyId: RAZORPAY_KEY_ID });
 }
@@ -817,21 +2020,341 @@ async function verifyBookPurchase(userId, bookId, body) {
   if (order.notes?.bookId !== bookId || order.notes?.userId !== userId) {
     return json(400, { error: 'Payment verification failed' });
   }
-  if (order.status !== 'paid') return json(400, { error: 'Payment not completed' });
+  if (order.status !== 'paid') {
+    await markPaymentOrderStatus(razorpayOrderId, 'failed');
+    return json(400, { error: 'Payment not completed' });
+  }
 
+  await markPaymentOrderStatus(razorpayOrderId, 'paid');
   await query(
     `insert into book_access (book_id, user_id, kind) values (:bookId, :userId, 'purchase')
      on conflict (book_id, user_id) do nothing`,
     { bookId, userId }
   );
+  await clearContentGift('book', bookId, 'read', userId);
   return json(200, { ok: true });
+}
+
+// The Play Billing equivalent of createBookOrder — same eligibility
+// checks (not a mod, not free, not already owned, gift price wins over
+// the list price), but it publishes that price to Play and hands back a
+// product to open the Play sheet against instead of a Razorpay order.
+async function createBookPlayOrder(userId, bookId) {
+  if (await isAdmin(userId)) return json(400, { error: 'Books are included for moderators' });
+
+  const book = await queryOne('select title, is_free, price from books where id = :id', { id: bookId });
+  if (!book) return json(404, { error: 'Book not found' });
+  if (book.is_free) return json(400, { error: 'This book is free' });
+
+  const owned = await queryOne(
+    `select 1 from book_access where book_id = :bookId and user_id = :userId and kind = 'purchase'`,
+    { bookId, userId }
+  );
+  if (owned) return json(400, { error: 'You already own this book' });
+
+  const giftPrice = await getActiveGiftPrice('book', bookId, 'read', userId);
+  return await startPlayOrder({
+    userId,
+    category: 'book_purchase',
+    referenceId: bookId,
+    productId: playProductId('book', bookId),
+    rupees: giftPrice ?? Number(book.price),
+    title: book.title,
+    description: `Read "${book.title}" in the Vishwasampada app.`,
+  });
+}
+
+// The Play Billing equivalent of verifyBookPurchase. Every anti-replay
+// check lives in completePlayPurchase; all that's left here is the grant.
+async function verifyBookPlayPurchase(userId, bookId, body) {
+  return await completePlayPurchase({
+    userId,
+    category: 'book_purchase',
+    referenceId: bookId,
+    productId: playProductId('book', bookId),
+    purchaseToken: body?.purchaseToken,
+    grant: async () => {
+      await query(
+        `insert into book_access (book_id, user_id, kind) values (:bookId, :userId, 'purchase')
+         on conflict (book_id, user_id) do nothing`,
+        { bookId, userId }
+      );
+      await clearContentGift('book', bookId, 'read', userId);
+    },
+  });
+}
+
+// Checks a redeem code without consuming it — called from
+// createBookCartOrder, where the discount actually gets applied; the
+// redemption itself (use_count bump + redeem_code_redemptions row) only
+// happens in verifyBookCartOrder once Razorpay confirms payment, so an
+// abandoned checkout never burns the code.
+async function checkRedeemCode(rawCode, userId) {
+  const code = String(rawCode || '').trim();
+  if (!code) return { discountAmount: 0, redeemCodeId: null, code: null };
+
+  const row = await queryOne('select id, discount_amount, max_uses, use_count, is_active from redeem_codes where lower(code) = lower(:code)', { code });
+  if (!row || !row.is_active) return { error: 'Invalid or inactive redeem code' };
+  if (row.max_uses != null && row.use_count >= row.max_uses) return { error: 'This redeem code has reached its use limit' };
+
+  const already = await queryOne(
+    'select 1 from redeem_code_redemptions where redeem_code_id = :id and user_id = :userId',
+    { id: row.id, userId }
+  );
+  if (already) return { error: 'You have already used this redeem code' };
+
+  return { discountAmount: Number(row.discount_amount), redeemCodeId: row.id, code };
+}
+
+// Starts a Razorpay checkout for a whole cart of books at once — unlike
+// createBookOrder above (one book, one payment), this charges a single
+// payment for every item in the cart and requires a delivery address the
+// same way the old Shop checkout did (see placeOrder). A book can be in
+// the cart even if it's free to read, as long as it (or the order, after
+// an optional redeem code) still costs something — covering its delivery
+// cost, if the mod set one. verifyBookCartOrder grants access to every
+// book in the order once Razorpay confirms payment. Snapshots each item's
+// title/price into book_cart_order_items so a later catalog edit never
+// changes a past order's total, same reasoning as shop_order_items.
+async function createBookCartOrder(userId, body) {
+  const freeForMod = await isAdmin(userId);
+  if (!freeForMod && (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET)) {
+    return json(503, { error: 'Payments are not set up yet — please check back soon.' });
+  }
+
+  const addressId = String(body.addressId || '');
+  const items = Array.isArray(body.items) ? body.items : [];
+  if (!addressId) return json(400, { error: 'addressId is required' });
+  if (items.length === 0) return json(400, { error: 'Your cart is empty' });
+
+  const address = await queryOne('select id from addresses where id = :id and user_id = :userId', { id: addressId, userId });
+  if (!address) return json(400, { error: 'Delivery address not found' });
+
+  const orderItems = [];
+  for (const item of items) {
+    const quantity = Math.trunc(Number(item.quantity));
+    if (!item.bookId || !Number.isFinite(quantity) || quantity <= 0) {
+      return json(400, { error: 'Each item needs a bookId and a positive quantity' });
+    }
+    const book = await queryOne('select id, title, is_free, price, delivery_cost from books where id = :id', { id: item.bookId });
+    if (!book) return json(400, { error: 'A book in your cart no longer exists' });
+    const unitPrice = Number(book.price || 0) + Number(book.delivery_cost || 0);
+    if (unitPrice <= 0) return json(400, { error: `"${book.title}" isn't available for delivery` });
+    orderItems.push({ bookId: book.id, title: book.title, unitPrice: freeForMod ? 0 : unitPrice, quantity });
+  }
+
+  const redeem = await checkRedeemCode(freeForMod ? null : body.redeemCode, userId);
+  if (redeem.error) return json(400, { error: redeem.error });
+
+  const subtotal = orderItems.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+  const totalAmount = Math.max(0, subtotal - redeem.discountAmount);
+
+  const cartOrder = await queryOne(
+    `insert into book_cart_orders (user_id, address_id, total_amount, discount_amount, redeem_code, redeem_code_id)
+     values (:userId, :addressId, :totalAmount, :discountAmount, :redeemCode, :redeemCodeId)
+     returning id`,
+    { userId, addressId, totalAmount, discountAmount: redeem.discountAmount, redeemCode: redeem.code, redeemCodeId: redeem.redeemCodeId }
+  );
+  await Promise.all(
+    orderItems.map((i) => query(
+      `insert into book_cart_order_items (order_id, book_id, title, unit_price, quantity)
+       values (:orderId, :bookId, :title, :unitPrice, :quantity)`,
+      { orderId: cartOrder.id, ...i }
+    ))
+  );
+
+  // A redeem code can zero out the whole bill — Razorpay can't open a ₹0
+  // checkout, so this case skips it entirely: mark paid, grant access and
+  // record the redemption right here instead of waiting on verify.
+  if (totalAmount === 0) {
+    await query(`update book_cart_orders set status = 'paid' where id = :id`, { id: cartOrder.id });
+    if (!freeForMod) await grantBookCartAccess(cartOrder.id, userId);
+    if (redeem.redeemCodeId) await recordRedemption(redeem.redeemCodeId, userId, cartOrder.id);
+    return json(200, { bookCartOrderId: cartOrder.id, amount: 0, free: true, freeForMod, discountAmount: redeem.discountAmount });
+  }
+
+  const amount = Math.round(totalAmount * 100); // Razorpay wants paise
+  const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+  const res = await fetch('https://api.razorpay.com/v1/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Basic ${auth}` },
+    body: JSON.stringify({
+      amount,
+      currency: 'INR',
+      receipt: `bookcart_${cartOrder.id}`.slice(0, 40),
+      notes: { bookCartOrderId: cartOrder.id, userId },
+    }),
+  });
+  const razorpayOrder = await res.json();
+  if (!res.ok) return json(502, { error: razorpayOrder?.error?.description || 'Could not start payment' });
+
+  await query('update book_cart_orders set razorpay_order_id = :rzpId where id = :id', { rzpId: razorpayOrder.id, id: cartOrder.id });
+  await recordPaymentOrder(userId, 'book_cart', cartOrder.id, amount, razorpayOrder.id);
+
+  return json(200, {
+    bookCartOrderId: cartOrder.id,
+    orderId: razorpayOrder.id,
+    amount: razorpayOrder.amount,
+    currency: razorpayOrder.currency,
+    keyId: RAZORPAY_KEY_ID,
+    discountAmount: redeem.discountAmount,
+  });
+}
+
+// Shared by createBookCartOrder's ₹0 short-circuit and verifyBookCartOrder
+// — grants read access for every book_id the order covers. Harmless no-op
+// for a book that already has a 'read' access row from being free (the
+// conflict target is (book_id, user_id), not kind).
+async function grantBookCartAccess(bookCartOrderId, userId) {
+  const { rows: items } = await query(
+    'select book_id from book_cart_order_items where order_id = :orderId',
+    { orderId: bookCartOrderId }
+  );
+  await Promise.all(
+    items.map((i) => query(
+      `insert into book_access (book_id, user_id, kind) values (:bookId, :userId, 'purchase')
+       on conflict (book_id, user_id) do nothing`,
+      { bookId: i.book_id, userId }
+    ))
+  );
+}
+
+// Mod-only — creates a flat-₹-off code shoppers can optionally enter at
+// book-cart checkout (see checkRedeemCode above).
+async function createRedeemCode(userId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+
+  const code = String(body.code || '').trim();
+  const discountAmount = Number(body.discountAmount);
+  const maxUses = body.maxUses == null || body.maxUses === '' ? null : Math.trunc(Number(body.maxUses));
+
+  if (!code) return json(400, { error: 'Code is required' });
+  if (!Number.isFinite(discountAmount) || discountAmount <= 0) return json(400, { error: 'Enter a valid discount amount' });
+  if (maxUses != null && (!Number.isFinite(maxUses) || maxUses <= 0)) {
+    return json(400, { error: 'Enter a valid max uses, or leave it blank for unlimited' });
+  }
+
+  const existing = await queryOne('select 1 from redeem_codes where lower(code) = lower(:code)', { code });
+  if (existing) return json(409, { error: 'That code already exists' });
+
+  const row = await queryOne(
+    `insert into redeem_codes (code, discount_amount, max_uses, created_by) values (:code, :discountAmount, :maxUses, :userId)
+     returning id, code, discount_amount, max_uses, use_count, is_active, created_at`,
+    { code, discountAmount, maxUses, userId }
+  );
+  return json(201, {
+    redeemCode: {
+      id: row.id,
+      code: row.code,
+      discountAmount: Number(row.discount_amount),
+      maxUses: row.max_uses,
+      useCount: row.use_count,
+      isActive: row.is_active,
+      createdAt: row.created_at,
+    },
+  });
+}
+
+async function recordRedemption(redeemCodeId, userId, bookCartOrderId) {
+  await query(
+    `insert into redeem_code_redemptions (redeem_code_id, user_id, book_cart_order_id) values (:redeemCodeId, :userId, :bookCartOrderId)
+     on conflict (redeem_code_id, user_id) do nothing`,
+    { redeemCodeId, userId, bookCartOrderId }
+  );
+  await query('update redeem_codes set use_count = use_count + 1 where id = :id', { id: redeemCodeId });
+}
+
+// Mirrors verifyBookPurchase's signature + notes re-check, but grants
+// access to every book_id in the cart's items instead of just one.
+async function verifyBookCartOrder(userId, body) {
+  if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
+    return json(503, { error: 'Payments are not set up yet — please check back soon.' });
+  }
+
+  const { bookCartOrderId, razorpayOrderId, razorpayPaymentId, razorpaySignature } = body;
+  if (!bookCartOrderId || !razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+    return json(400, { error: 'Missing payment details' });
+  }
+
+  const cartOrder = await queryOne(
+    'select id, user_id, razorpay_order_id, redeem_code_id from book_cart_orders where id = :id',
+    { id: bookCartOrderId }
+  );
+  if (!cartOrder || cartOrder.user_id !== userId) return json(404, { error: 'Order not found' });
+  if (cartOrder.razorpay_order_id !== razorpayOrderId) return json(400, { error: 'Payment verification failed' });
+
+  const expected = crypto
+    .createHmac('sha256', RAZORPAY_KEY_SECRET)
+    .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+    .digest('hex');
+  if (expected !== razorpaySignature) return json(400, { error: 'Payment verification failed' });
+
+  const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+  const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpayOrderId}`, {
+    headers: { Authorization: `Basic ${auth}` },
+  });
+  const razorpayOrder = await orderRes.json();
+  if (!orderRes.ok) return json(502, { error: 'Could not verify payment' });
+  if (razorpayOrder.notes?.bookCartOrderId !== bookCartOrderId || razorpayOrder.notes?.userId !== userId) {
+    return json(400, { error: 'Payment verification failed' });
+  }
+  if (razorpayOrder.status !== 'paid') {
+    await markPaymentOrderStatus(razorpayOrderId, 'failed');
+    return json(400, { error: 'Payment not completed' });
+  }
+
+  await markPaymentOrderStatus(razorpayOrderId, 'paid');
+  await query(`update book_cart_orders set status = 'paid' where id = :id`, { id: bookCartOrderId });
+  await grantBookCartAccess(bookCartOrderId, userId);
+  if (cartOrder.redeem_code_id) await recordRedemption(cartOrder.redeem_code_id, userId, bookCartOrderId);
+  return json(200, { ok: true });
+}
+
+// Lists a user's paid book-cart orders (and their line items) for the
+// website's "My orders" / receipt page — mirrors listMyOrders exactly,
+// against book_cart_orders/book_cart_order_items instead of
+// shop_orders/shop_order_items. Only ever shows 'paid' orders — a
+// 'pending' one means checkout was abandoned before Razorpay confirmed,
+// and nothing was actually bought.
+async function listMyBookCartOrders(userId) {
+  const { rows: orders } = await query(
+    `select o.id, o.status, o.total_amount, o.discount_amount, o.redeem_code, o.created_at,
+            a.full_name, a.phone, a.line1, a.line2, a.city, a.state, a.postal_code, a.country
+     from book_cart_orders o join addresses a on a.id = o.address_id
+     where o.user_id = :userId and o.status = 'paid' order by o.created_at desc limit 200`,
+    { userId }
+  );
+  const { rows: items } = orders.length
+    ? await query(
+        `select order_id, title, unit_price, quantity from book_cart_order_items
+         where order_id in (select id from book_cart_orders where user_id = :userId)`,
+        { userId }
+      )
+    : { rows: [] };
+  return json(200, {
+    orders: orders.map((o) => ({
+      id: o.id,
+      status: o.status,
+      totalAmount: Number(o.total_amount),
+      discountAmount: Number(o.discount_amount) || 0,
+      redeemCode: o.redeem_code,
+      createdAt: o.created_at,
+      address: {
+        fullName: o.full_name, phone: o.phone, line1: o.line1, line2: o.line2,
+        city: o.city, state: o.state, postalCode: o.postal_code, country: o.country,
+      },
+      items: items.filter((i) => i.order_id === o.id).map((i) => ({
+        title: i.title, unitPrice: Number(i.unit_price), quantity: i.quantity,
+      })),
+    })),
+  });
 }
 
 // Opening a free book records the read (first time only); opening a priced
 // book requires an existing 'purchase' access row (created by
 // verifyBookPurchase above once Razorpay confirms payment).
-async function openBook(userId, bookId) {
-  const book = await queryOne('select is_free, s3_key from books where id = :id', { id: bookId });
+async function openBook(userId, bookId, body = {}) {
+  const book = await queryOne('select is_free, s3_key, language from books where id = :id', { id: bookId });
   if (!book) return json(404, { error: 'Book not found' });
 
   if (book.is_free) {
@@ -840,7 +2363,7 @@ async function openBook(userId, bookId) {
        on conflict (book_id, user_id) do nothing`,
       { bookId, userId }
     );
-  } else {
+  } else if (!(await isAdmin(userId))) {
     const access = await queryOne(
       `select 1 from book_access where book_id = :bookId and user_id = :userId and kind = 'purchase'`,
       { bookId, userId }
@@ -848,8 +2371,476 @@ async function openBook(userId, bookId) {
     if (!access) return json(403, { error: 'Purchase required' });
   }
 
-  const url = await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: book.s3_key }), { expiresIn: 3600 });
+  // Which edition to hand back. No language asked for (every older client,
+  // and the first open from a new one) means the primary, which is what
+  // books.s3_key already points at.
+  //
+  // Access was decided above, for the book as a whole: whoever may read one
+  // edition may read all of them. Switching language mid-read must not look
+  // like a fresh purchase decision, and buying a book is buying the book,
+  // not one translation of it.
+  const wanted = String(body.language || '').trim();
+  let s3Key = book.s3_key;
+  if (wanted && wanted !== book.language) {
+    const edition = await queryOne(
+      'select s3_key from book_editions where book_id = :bookId and language = :language',
+      { bookId, language: wanted }
+    );
+    // A language that is not published falls back to the primary rather
+    // than erroring: the alternative is a reader stuck on a blank page
+    // because a mod removed an edition while it was open.
+    if (edition) s3Key = edition.s3_key;
+  }
+
+  const url = await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: s3Key }), { expiresIn: 3600 });
   return json(200, { url });
+}
+
+// Starts a Razorpay checkout for *downloading* a book's PDF — independent
+// of createBookOrder/verifyBookPurchase above, which only gate reading it
+// in-app. A book can charge for this even if it's free (or already
+// purchased) to read; book_downloads (not book_access) tracks who's paid,
+// since a book_access row is one-per-(book,user) and can't represent read
+// access and download access at once for the same book.
+async function createBookDownloadOrder(userId, bookId) {
+  if (await isAdmin(userId)) return json(400, { error: 'Book downloads are included for moderators' });
+  if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
+    return json(503, { error: 'Payments are not set up yet — please check back soon.' });
+  }
+
+  const book = await queryOne('select download_price from books where id = :id', { id: bookId });
+  if (!book) return json(404, { error: 'Book not found' });
+  if (book.download_price == null) return json(400, { error: 'This book is not available for download' });
+
+  const owned = await queryOne(
+    `select 1 from book_downloads where book_id = :bookId and user_id = :userId`,
+    { bookId, userId }
+  );
+  if (owned) return json(400, { error: 'You already purchased the download' });
+
+  const giftPrice = await getActiveGiftPrice('book', bookId, 'download', userId);
+  const amount = Math.round((giftPrice ?? Number(book.download_price)) * 100); // Razorpay wants paise
+  const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+  const res = await fetch('https://api.razorpay.com/v1/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Basic ${auth}` },
+    body: JSON.stringify({
+      amount,
+      currency: 'INR',
+      receipt: `bookdl_${bookId}_${userId}`.slice(0, 40),
+      notes: { bookId, userId, kind: 'download' },
+    }),
+  });
+  const order = await res.json();
+  if (!res.ok) return json(502, { error: order?.error?.description || 'Could not start payment' });
+  await recordPaymentOrder(userId, 'book_download', bookId, amount, order.id);
+
+  return json(200, { orderId: order.id, amount: order.amount, currency: order.currency, keyId: RAZORPAY_KEY_ID });
+}
+
+// Mirrors verifyBookPurchase exactly, but records a book_downloads row —
+// the notes' `kind` is checked alongside bookId/userId so a signature from
+// paying to *read* a (cheap) book can't be replayed here to unlock a
+// download for free, or vice versa.
+async function verifyBookDownload(userId, bookId, body) {
+  if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
+    return json(503, { error: 'Payments are not set up yet — please check back soon.' });
+  }
+
+  const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = body;
+  if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+    return json(400, { error: 'Missing payment details' });
+  }
+
+  const expected = crypto
+    .createHmac('sha256', RAZORPAY_KEY_SECRET)
+    .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+    .digest('hex');
+  if (expected !== razorpaySignature) return json(400, { error: 'Payment verification failed' });
+
+  const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+  const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpayOrderId}`, {
+    headers: { Authorization: `Basic ${auth}` },
+  });
+  const order = await orderRes.json();
+  if (!orderRes.ok) return json(502, { error: 'Could not verify payment' });
+  if (order.notes?.bookId !== bookId || order.notes?.userId !== userId || order.notes?.kind !== 'download') {
+    return json(400, { error: 'Payment verification failed' });
+  }
+  if (order.status !== 'paid') {
+    await markPaymentOrderStatus(razorpayOrderId, 'failed');
+    return json(400, { error: 'Payment not completed' });
+  }
+
+  await markPaymentOrderStatus(razorpayOrderId, 'paid');
+  await query(
+    `insert into book_downloads (book_id, user_id) values (:bookId, :userId)
+     on conflict (book_id, user_id) do nothing`,
+    { bookId, userId }
+  );
+  await clearContentGift('book', bookId, 'download', userId);
+  return json(200, { ok: true });
+}
+
+// Play Billing equivalent of createBookDownloadOrder. Downloading has its
+// own price and its own Play product ('bookdl_' rather than 'book_'), so
+// a token from paying to read a book can't be posted here to unlock the
+// download — the same separation the Razorpay flow gets from checking
+// notes.kind.
+async function createBookDownloadPlayOrder(userId, bookId) {
+  if (await isAdmin(userId)) return json(400, { error: 'Book downloads are included for moderators' });
+
+  const book = await queryOne('select title, download_price from books where id = :id', { id: bookId });
+  if (!book) return json(404, { error: 'Book not found' });
+  if (book.download_price == null) return json(400, { error: 'This book is not available for download' });
+
+  const owned = await queryOne(
+    'select 1 from book_downloads where book_id = :bookId and user_id = :userId',
+    { bookId, userId }
+  );
+  if (owned) return json(400, { error: 'You already purchased the download' });
+
+  const giftPrice = await getActiveGiftPrice('book', bookId, 'download', userId);
+  return await startPlayOrder({
+    userId,
+    category: 'book_download',
+    referenceId: bookId,
+    productId: playProductId('bookdl', bookId),
+    rupees: giftPrice ?? Number(book.download_price),
+    title: `${book.title} (download)`,
+    description: `Download the PDF of "${book.title}" to your device.`,
+  });
+}
+
+async function verifyBookDownloadPlayPurchase(userId, bookId, body) {
+  return await completePlayPurchase({
+    userId,
+    category: 'book_download',
+    referenceId: bookId,
+    productId: playProductId('bookdl', bookId),
+    purchaseToken: body?.purchaseToken,
+    grant: async () => {
+      await query(
+        `insert into book_downloads (book_id, user_id) values (:bookId, :userId)
+         on conflict (book_id, user_id) do nothing`,
+        { bookId, userId }
+      );
+      await clearContentGift('book', bookId, 'download', userId);
+    },
+  });
+}
+
+// Returns a short-lived signed URL to the raw PDF for an actual device
+// download — unlike openBook's URL (handed to the in-app, screen-capture-
+// guarded PDF viewer only), this one is meant to be opened directly so the
+// OS downloads the file. Requires a download_price to be set and a
+// verified book_downloads row; there's no free download path, even for a
+// free-to-read book.
+//
+// The book_downloads row is a permanent entitlement, not a credit: it is
+// checked, never spent, so someone who paid can come back and fetch the
+// file as often as they like — and `body.language` lets each of those
+// fetches be a different edition, on the same reasoning openBook uses.
+// Paying for the download buys the book, not one translation of it.
+async function downloadBook(userId, bookId, body = {}) {
+  const book = await queryOne('select download_price, s3_key, language from books where id = :id', { id: bookId });
+  if (!book) return json(404, { error: 'Book not found' });
+  const freeForMod = await isAdmin(userId);
+  if (book.download_price == null) {
+    const bundleDownload = freeForMod && await queryOne(
+      `select 1 from book_bundle_items bi
+       join book_bundles bb on bb.id = bi.bundle_id
+       where bi.book_id = :bookId and bb.download_price is not null
+       limit 1`,
+      { bookId }
+    );
+    if (!bundleDownload) return json(400, { error: 'This book is not available for download' });
+  }
+
+  if (!freeForMod) {
+    const owned = await queryOne(
+      `select 1 from book_downloads where book_id = :bookId and user_id = :userId`,
+      { bookId, userId }
+    );
+    if (!owned) return json(403, { error: 'Purchase required' });
+  }
+
+  // Which edition's PDF to hand over. No language asked for (the Android
+  // app, and any older web build) means the primary, which is what
+  // books.s3_key points at. An unpublished language falls back to the
+  // primary rather than erroring, same as openBook.
+  const wanted = String(body.language || '').trim();
+  let s3Key = book.s3_key;
+  if (wanted && wanted !== book.language) {
+    const edition = await queryOne(
+      'select s3_key from book_editions where book_id = :bookId and language = :language',
+      { bookId, language: wanted }
+    );
+    if (edition) s3Key = edition.s3_key;
+  }
+
+  const url = await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: s3Key }), { expiresIn: 3600 });
+  return json(200, { url });
+}
+
+// ---- book bundles ---------------------------------------------------
+// A bundle is a mod-assembled grouping over existing books sold for one
+// discounted price (see book_bundles in schema.sql). It owns no files, so
+// everything it renders — covers, titles, descriptions — comes from the
+// books it contains.
+
+// Shared by listBundles and createBundle so a freshly created bundle comes
+// back in exactly the shape the shelf already renders.
+async function bundleItemsFor(bundleIds) {
+  if (bundleIds.length === 0) return new Map();
+  const { rows } = await query(
+    `select bi.bundle_id, bi.is_cover, bi.position,
+            b.id, b.title, b.description, b.language, b.price, b.is_free, b.cover_key
+     from book_bundle_items bi
+     join books b on b.id = bi.book_id
+     where bi.bundle_id in (${bundleIds.map((_, i) => `:id${i}`).join(', ')})
+     order by bi.position asc, b.title asc`,
+    Object.fromEntries(bundleIds.map((id, i) => [`id${i}`, id]))
+  );
+  const byBundle = new Map(bundleIds.map((id) => [id, []]));
+  // Sequential rather than Promise.all: each row needs its own signed
+  // cover URL, and a bundle shelf is a handful of rows, not hundreds.
+  for (const r of rows) {
+    byBundle.get(r.bundle_id)?.push({
+      id: r.id,
+      title: r.title,
+      description: r.description,
+      language: r.language,
+      isFree: r.is_free,
+      price: r.price == null ? null : Number(r.price),
+      isCover: r.is_cover,
+      coverUrl: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: r.cover_key }), { expiresIn: 3600 }),
+    });
+  }
+  return byBundle;
+}
+
+function shapeBundle(row, books, freeForMod = false) {
+  const covers = books.filter((b) => b.isCover);
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    category: row.category,
+    price: Number(row.price),
+    originalPrice: row.original_price == null ? null : Number(row.original_price),
+    downloadPrice: row.download_price == null ? null : Number(row.download_price),
+    createdAt: row.created_at,
+    createdBy: row.created_by,
+    bookCount: books.length,
+    // The mod's chosen cover books, falling back to the first three by
+    // position so a bundle always has artwork to fan out.
+    coverUrls: (covers.length ? covers : books).slice(0, 3).map((b) => b.coverUrl),
+    books,
+    freeForMod,
+    hasAccess: freeForMod || !!row.has_access,
+    hasDownloadAccess: (freeForMod && row.download_price != null) || !!row.has_download_access,
+  };
+}
+
+async function listBundles(userId) {
+  const freeForMod = await isAdmin(userId);
+  const { rows } = await query(
+    `select bb.id, bb.title, bb.description, bb.category, bb.price, bb.original_price,
+            bb.download_price, bb.created_at, bb.created_by,
+            (select 1 from book_bundle_access a where a.bundle_id = bb.id and a.user_id = :userId) as has_access,
+            (select 1 from book_bundle_downloads d where d.bundle_id = bb.id and d.user_id = :userId) as has_download_access
+     from book_bundles bb
+     order by bb.position asc, bb.created_at desc
+     limit 100`,
+    { userId }
+  );
+  const items = await bundleItemsFor(rows.map((r) => r.id));
+  return json(200, { bundles: rows.map((r) => shapeBundle(r, items.get(r.id) ?? [], freeForMod)) });
+}
+
+async function createBundle(userId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+
+  const title = String(body.title || '').trim();
+  const description = String(body.description || '').trim();
+  const price = Number(body.price);
+  const originalPrice =
+    body.originalPrice == null || body.originalPrice === '' ? null : Number(body.originalPrice);
+  const downloadPrice =
+    body.downloadPrice == null || body.downloadPrice === '' ? null : Number(body.downloadPrice);
+  // De-duplicated: the same book twice would break the
+  // (bundle_id, book_id) primary key and inflate the book count.
+  const bookIds = [...new Set((Array.isArray(body.bookIds) ? body.bookIds : []).map(String))];
+  const coverIds = [...new Set((Array.isArray(body.coverBookIds) ? body.coverBookIds : []).map(String))];
+
+  if (!title) return json(400, { error: 'A bundle name is required' });
+  if (bookIds.length < 2) return json(400, { error: 'Pick at least two books for the bundle' });
+  if (!Number.isFinite(price) || price <= 0) return json(400, { error: 'Enter a valid bundle price' });
+  if (originalPrice != null && (!Number.isFinite(originalPrice) || originalPrice <= price)) {
+    return json(400, { error: 'The original price must be higher than the bundle price' });
+  }
+  if (downloadPrice != null && (!Number.isFinite(downloadPrice) || downloadPrice <= 0)) {
+    return json(400, { error: 'Enter a valid download price, or leave it blank' });
+  }
+  if (coverIds.length > 3) return json(400, { error: 'Pick at most three cover books' });
+  if (coverIds.some((id) => !bookIds.includes(id))) {
+    return json(400, { error: 'Cover books must be part of the bundle' });
+  }
+
+  // Every id has to be a real book, or the shelf would render a bundle
+  // whose count does not match what it can show.
+  const { rows: found } = await query(
+    `select id from books where id in (${bookIds.map((_, i) => `:id${i}`).join(', ')})`,
+    Object.fromEntries(bookIds.map((id, i) => [`id${i}`, id]))
+  );
+  if (found.length !== bookIds.length) return json(400, { error: 'One of those books no longer exists' });
+
+  // One below the current front, so a new bundle leads the shelf — same
+  // reasoning as uploadBook/uploadGalleryPhoto.
+  const { min } = await queryOne('select coalesce(min(position), 0) as min from book_bundles');
+  const row = await queryOne(
+    `insert into book_bundles (title, description, price, original_price, download_price, created_by, position)
+     values (:title, :description, :price, :originalPrice, :downloadPrice, :userId, :position)
+     returning id, title, description, category, price, original_price, download_price, created_at, created_by`,
+    { title, description: description || null, price, originalPrice, downloadPrice, userId, position: min - 1 }
+  );
+
+  for (const [index, bookId] of bookIds.entries()) {
+    await query(
+      `insert into book_bundle_items (bundle_id, book_id, is_cover, position)
+       values (:bundleId, :bookId, :isCover, :position)`,
+      { bundleId: row.id, bookId, isCover: coverIds.includes(bookId), position: index }
+    );
+  }
+
+  const items = await bundleItemsFor([row.id]);
+  return json(201, { bundle: shapeBundle(row, items.get(row.id) ?? []) });
+}
+
+async function deleteBundle(userId, bundleId) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const row = await queryOne('select id from book_bundles where id = :id', { id: bundleId });
+  if (!row) return json(404, { error: 'Bundle not found' });
+  // Items and access rows cascade. Books already granted by a past
+  // purchase live in book_access and are deliberately left alone —
+  // someone who paid keeps what they bought.
+  await query('delete from book_bundles where id = :id', { id: bundleId });
+  return json(200, { ok: true });
+}
+
+// `kind` is 'purchase' (read every book in the bundle) or 'download'
+// (download every book's PDF), mirroring the two independent prices a
+// single book already has.
+async function createBundleOrder(userId, bundleId, kind) {
+  if (await isAdmin(userId)) return json(400, { error: 'Bundles are included for moderators' });
+  if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
+    return json(503, { error: 'Payments are not set up yet — please check back soon.' });
+  }
+
+  const bundle = await queryOne(
+    'select price, download_price from book_bundles where id = :id',
+    { id: bundleId }
+  );
+  if (!bundle) return json(404, { error: 'Bundle not found' });
+
+  const isDownload = kind === 'download';
+  const rupees = isDownload ? bundle.download_price : bundle.price;
+  if (rupees == null) return json(400, { error: 'This bundle is not available for download' });
+
+  const table = isDownload ? 'book_bundle_downloads' : 'book_bundle_access';
+  const owned = await queryOne(
+    `select 1 from ${table} where bundle_id = :bundleId and user_id = :userId`,
+    { bundleId, userId }
+  );
+  if (owned) return json(400, { error: 'You already own this bundle' });
+
+  const amount = Math.round(Number(rupees) * 100); // Razorpay wants paise
+  const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+  const res = await fetch('https://api.razorpay.com/v1/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Basic ${auth}` },
+    body: JSON.stringify({
+      amount,
+      currency: 'INR',
+      receipt: `bundle_${bundleId}_${userId}`.slice(0, 40),
+      notes: { bundleId, userId, kind },
+    }),
+  });
+  const order = await res.json();
+  if (!res.ok) return json(502, { error: order?.error?.description || 'Could not start payment' });
+  await recordPaymentOrder(userId, isDownload ? 'bundle_download' : 'bundle_purchase', bundleId, amount, order.id);
+
+  return json(200, { orderId: order.id, amount: order.amount, currency: order.currency, keyId: RAZORPAY_KEY_ID });
+}
+
+// Mirrors verifyBookDownload: the signature is checked, then the order is
+// re-read from Razorpay and its notes matched on bundleId/userId/kind, so
+// a signature from one bundle — or from the cheaper of a bundle's two
+// prices — cannot be replayed to unlock another.
+async function verifyBundleOrder(userId, bundleId, kind, body) {
+  if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
+    return json(503, { error: 'Payments are not set up yet — please check back soon.' });
+  }
+
+  const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = body;
+  if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+    return json(400, { error: 'Missing payment details' });
+  }
+
+  const expected = crypto
+    .createHmac('sha256', RAZORPAY_KEY_SECRET)
+    .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+    .digest('hex');
+  if (expected !== razorpaySignature) return json(400, { error: 'Payment verification failed' });
+
+  const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+  const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpayOrderId}`, {
+    headers: { Authorization: `Basic ${auth}` },
+  });
+  const order = await orderRes.json();
+  if (!orderRes.ok) return json(502, { error: 'Could not verify payment' });
+  if (order.notes?.bundleId !== bundleId || order.notes?.userId !== userId || order.notes?.kind !== kind) {
+    return json(400, { error: 'Payment verification failed' });
+  }
+  if (order.status !== 'paid') {
+    await markPaymentOrderStatus(razorpayOrderId, 'failed');
+    return json(400, { error: 'Payment not completed' });
+  }
+
+  await markPaymentOrderStatus(razorpayOrderId, 'paid');
+
+  const { rows: items } = await query(
+    'select book_id from book_bundle_items where bundle_id = :bundleId',
+    { bundleId }
+  );
+  const isDownload = kind === 'download';
+
+  // Fan the single payment out into the per-book entitlements the rest of
+  // the app already understands, so no other read/download path has to
+  // learn about bundles at all.
+  for (const { book_id: bookId } of items) {
+    if (isDownload) {
+      await query(
+        `insert into book_downloads (book_id, user_id) values (:bookId, :userId)
+         on conflict (book_id, user_id) do nothing`,
+        { bookId, userId }
+      );
+    } else {
+      await query(
+        `insert into book_access (book_id, user_id, kind) values (:bookId, :userId, 'purchase')
+         on conflict (book_id, user_id) do nothing`,
+        { bookId, userId }
+      );
+    }
+  }
+
+  await query(
+    `insert into ${isDownload ? 'book_bundle_downloads' : 'book_bundle_access'} (bundle_id, user_id)
+     values (:bundleId, :userId) on conflict (bundle_id, user_id) do nothing`,
+    { bundleId, userId }
+  );
+  return json(200, { ok: true });
 }
 
 // ---- videos ---------------------------------------------------------
@@ -883,17 +2874,42 @@ async function presignVideoUpload(userId, body) {
 // Any signed-in user can browse videos; only a mod can upload one. A
 // 'single' video has exactly one video_clips row; a 'course' has one row
 // per uploaded clip, in upload order.
+// Every category currently in use, derived from videos.category — same
+// shape as listBookCategories, no separate lookup table.
+async function listVideoCategories() {
+  const { rows } = await query('select distinct category from videos order by category');
+  return json(200, { categories: rows.map((r) => r.category) });
+}
+
+// Mirrors renameBookCategory exactly — rename or merge a video category.
+async function renameVideoCategory(userId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const from = String(body.from || '').trim();
+  const to = String(body.to || '').trim();
+  if (!from || !to) return json(400, { error: 'Both the old and new category names are required' });
+  if (from === to) return json(200, { ok: true });
+  const { numberOfRecordsUpdated } = await query(
+    'update videos set category = :to where category = :from',
+    { from, to }
+  );
+  return json(200, { ok: true, updated: numberOfRecordsUpdated });
+}
+
 async function listVideos(userId) {
+  const freeForMod = await isAdmin(userId);
   const { rows } = await query(
-    `select v.id, v.title, v.description, v.language, v.is_free, v.price, v.kind, v.cover_key, v.created_at, v.uploaded_by,
+    `select v.id, v.title, v.description, v.language, v.category, v.is_free, v.price, v.kind, v.cover_key, v.created_at, v.uploaded_by,
             count(va.user_id) as access_count,
             bool_or(va.user_id = :userId) as has_access,
-            (select count(*) from video_clips vc where vc.video_id = v.id) as clip_count
+            (select count(*) from video_clips vc where vc.video_id = v.id) as clip_count,
+            max(cg.override_price) as gift_price
      from videos v
      left join video_access va on va.video_id = v.id
+     left join content_gifts cg on cg.content_type = 'video' and cg.access_kind = 'read'
+       and cg.content_id = v.id and cg.user_id = :userId
      group by v.id
      order by v.created_at desc
-     limit 200`,
+     limit 500`,
     { userId }
   );
   const videos = await Promise.all(rows.map(async (r) => ({
@@ -901,15 +2917,20 @@ async function listVideos(userId) {
     title: r.title,
     description: r.description,
     language: r.language,
+    category: r.category,
     isFree: r.is_free,
     price: r.price == null ? null : Number(r.price),
+    // A mod-gifted discount on this user's next purchase — see
+    // content_gifts' comment in schema.sql.
+    giftPrice: r.gift_price == null ? null : Number(r.gift_price),
     kind: r.kind,
     coverUrl: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: r.cover_key }), { expiresIn: 3600 }),
     createdAt: r.created_at,
     uploadedBy: r.uploaded_by,
     clipCount: Number(r.clip_count) || 0,
     accessCount: Number(r.access_count) || 0,
-    hasAccess: !!r.has_access,
+    freeForMod,
+    hasAccess: freeForMod || !!r.has_access,
   })));
   return json(200, { videos });
 }
@@ -920,6 +2941,7 @@ async function createVideo(userId, body) {
   const title = String(body.title || '').trim();
   const description = String(body.description || '').trim();
   const language = String(body.language || '').trim();
+  const category = String(body.category || '').trim() || 'Uncategorized';
   const isFree = !!body.isFree;
   const price = isFree ? null : Number(body.price);
   const kind = body.kind === 'course' ? 'course' : 'single';
@@ -939,11 +2961,13 @@ async function createVideo(userId, body) {
   }
 
   const row = await queryOne(
-    `insert into videos (title, description, language, is_free, price, kind, cover_key, uploaded_by)
-     values (:title, :description, :language, :isFree, :price, :kind, :coverKey, :userId)
-     returning id, title, description, language, is_free, price, kind, cover_key, created_at, uploaded_by`,
-    { title, description: description || null, language, isFree, price, kind, coverKey, userId }
+    `insert into videos (title, description, language, category, is_free, price, kind, cover_key, uploaded_by)
+     values (:title, :description, :language, :category, :isFree, :price, :kind, :coverKey, :userId)
+     returning id, title, description, language, category, is_free, price, kind, cover_key, created_at, uploaded_by`,
+    { title, description: description || null, language, category, isFree, price, kind, coverKey, userId }
   );
+
+  await syncPlayCatalog(playCatalogForVideo(row));
 
   for (const [index, clip] of clips.entries()) {
     await query(
@@ -965,6 +2989,7 @@ async function createVideo(userId, body) {
       title: row.title,
       description: row.description,
       language: row.language,
+      category: row.category,
       isFree: row.is_free,
       price: row.price == null ? null : Number(row.price),
       kind: row.kind,
@@ -1018,6 +3043,7 @@ async function updateVideo(userId, videoId, body) {
   const title = String(body.title || '').trim();
   const description = String(body.description || '').trim();
   const language = String(body.language || '').trim();
+  const category = String(body.category || '').trim() || 'Uncategorized';
   const isFree = !!body.isFree;
   const price = isFree ? null : Number(body.price);
   const coverKey = String(body.coverKey || existing.cover_key).trim();
@@ -1027,12 +3053,14 @@ async function updateVideo(userId, videoId, body) {
   if (!isFree && (!Number.isFinite(price) || price <= 0)) return json(400, { error: 'Enter a valid price' });
 
   const row = await queryOne(
-    `update videos set title = :title, description = :description, language = :language,
+    `update videos set title = :title, description = :description, language = :language, category = :category,
        is_free = :isFree, price = :price, cover_key = :coverKey
      where id = :id
-     returning id, title, description, language, is_free, price, kind, cover_key, created_at, uploaded_by`,
-    { title, description: description || null, language, isFree, price, coverKey, id: videoId }
+     returning id, title, description, language, category, is_free, price, kind, cover_key, created_at, uploaded_by`,
+    { title, description: description || null, language, category, isFree, price, coverKey, id: videoId }
   );
+
+  await syncPlayCatalog(playCatalogForVideo(row));
 
   if (coverKey !== existing.cover_key) {
     // Best-effort — an orphaned old cover just leaks storage, same as the
@@ -1066,6 +3094,7 @@ async function updateVideo(userId, videoId, body) {
       title: row.title,
       description: row.description,
       language: row.language,
+      category: row.category,
       isFree: row.is_free,
       price: row.price == null ? null : Number(row.price),
       kind: row.kind,
@@ -1106,6 +3135,7 @@ async function deleteVideo(userId, videoId) {
 // Starts a Razorpay checkout for a priced video/course — identical shape to
 // createBookOrder.
 async function createVideoOrder(userId, videoId) {
+  if (await isAdmin(userId)) return json(400, { error: 'Videos are included for moderators' });
   if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
     return json(503, { error: 'Payments are not set up yet — please check back soon.' });
   }
@@ -1120,7 +3150,8 @@ async function createVideoOrder(userId, videoId) {
   );
   if (owned) return json(400, { error: 'You already own this' });
 
-  const amount = Math.round(Number(video.price) * 100);
+  const giftPrice = await getActiveGiftPrice('video', videoId, 'read', userId);
+  const amount = Math.round((giftPrice ?? Number(video.price)) * 100);
   const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
   const res = await fetch('https://api.razorpay.com/v1/orders', {
     method: 'POST',
@@ -1134,6 +3165,7 @@ async function createVideoOrder(userId, videoId) {
   });
   const order = await res.json();
   if (!res.ok) return json(502, { error: order?.error?.description || 'Could not start payment' });
+  await recordPaymentOrder(userId, 'video_purchase', videoId, amount, order.id);
 
   return json(200, { orderId: order.id, amount: order.amount, currency: order.currency, keyId: RAZORPAY_KEY_ID });
 }
@@ -1169,14 +3201,64 @@ async function verifyVideoPurchase(userId, videoId, body) {
   if (order.notes?.videoId !== videoId || order.notes?.userId !== userId) {
     return json(400, { error: 'Payment verification failed' });
   }
-  if (order.status !== 'paid') return json(400, { error: 'Payment not completed' });
+  if (order.status !== 'paid') {
+    await markPaymentOrderStatus(razorpayOrderId, 'failed');
+    return json(400, { error: 'Payment not completed' });
+  }
 
+  await markPaymentOrderStatus(razorpayOrderId, 'paid');
   await query(
     `insert into video_access (video_id, user_id, kind) values (:videoId, :userId, 'purchase')
      on conflict (video_id, user_id) do nothing`,
     { videoId, userId }
   );
+  await clearContentGift('video', videoId, 'read', userId);
   return json(200, { ok: true });
+}
+
+// Play Billing equivalent of createVideoOrder — identical shape to
+// createBookPlayOrder, as the Razorpay pair already were to each other.
+async function createVideoPlayOrder(userId, videoId) {
+  if (await isAdmin(userId)) return json(400, { error: 'Videos are included for moderators' });
+
+  const video = await queryOne('select title, is_free, price from videos where id = :id', { id: videoId });
+  if (!video) return json(404, { error: 'Video not found' });
+  if (video.is_free) return json(400, { error: 'This video is free' });
+
+  const owned = await queryOne(
+    `select 1 from video_access where video_id = :videoId and user_id = :userId and kind = 'purchase'`,
+    { videoId, userId }
+  );
+  if (owned) return json(400, { error: 'You already own this' });
+
+  const giftPrice = await getActiveGiftPrice('video', videoId, 'read', userId);
+  return await startPlayOrder({
+    userId,
+    category: 'video_purchase',
+    referenceId: videoId,
+    productId: playProductId('video', videoId),
+    rupees: giftPrice ?? Number(video.price),
+    title: video.title,
+    description: `Watch "${video.title}" in the Vishwasampada app.`,
+  });
+}
+
+async function verifyVideoPlayPurchase(userId, videoId, body) {
+  return await completePlayPurchase({
+    userId,
+    category: 'video_purchase',
+    referenceId: videoId,
+    productId: playProductId('video', videoId),
+    purchaseToken: body?.purchaseToken,
+    grant: async () => {
+      await query(
+        `insert into video_access (video_id, user_id, kind) values (:videoId, :userId, 'purchase')
+         on conflict (video_id, user_id) do nothing`,
+        { videoId, userId }
+      );
+      await clearContentGift('video', videoId, 'read', userId);
+    },
+  });
 }
 
 // Opening a free video records the watch (first time only); a priced video
@@ -1192,7 +3274,7 @@ async function openVideo(userId, videoId) {
        on conflict (video_id, user_id) do nothing`,
       { videoId, userId }
     );
-  } else {
+  } else if (!(await isAdmin(userId))) {
     const access = await queryOne(
       `select 1 from video_access where video_id = :videoId and user_id = :userId and kind = 'purchase'`,
       { videoId, userId }
@@ -1212,6 +3294,197 @@ async function openVideo(userId, videoId) {
     thumbnailUrl: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: c.thumbnail_key }), { expiresIn: 3600 }),
   })));
   return json(200, { clips: signedClips });
+}
+
+// ---- donations --------------------------------------------------------
+// A gift to the foundation rather than a purchase, which makes it the
+// one paid flow with no server-side price to check: the donor names the
+// amount. That is handled by pinning the figure to the order row at
+// creation and reading Razorpay's own record of it back at verify time,
+// so a client can never claim to have given more than it actually paid.
+
+const MIN_DONATION = 1;
+const MAX_DONATION = 500000;
+
+async function createDonationOrder(userId, body) {
+  if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
+    return json(503, { error: 'Payments are not set up yet — please check back soon.' });
+  }
+
+  const donorName = String(body?.name ?? '').trim();
+  const phone = String(body?.phone ?? '').trim();
+  const rupees = Number(body?.amount);
+
+  if (donorName.length < 2) return json(400, { error: 'Please enter your name' });
+  if (!/^[0-9+\-\s()]{6,20}$/.test(phone)) return json(400, { error: 'Please enter a valid phone number' });
+  if (!Number.isFinite(rupees) || rupees < MIN_DONATION || rupees > MAX_DONATION) {
+    return json(400, { error: `Enter an amount between ₹${MIN_DONATION} and ₹${MAX_DONATION}` });
+  }
+
+  const amount = Math.round(rupees * 100); // Razorpay wants paise
+  const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+  const res = await fetch('https://api.razorpay.com/v1/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Basic ${auth}` },
+    body: JSON.stringify({
+      amount,
+      currency: 'INR',
+      receipt: `donate_${userId}_${Date.now()}`.slice(0, 40),
+      notes: { userId, kind: 'donation' },
+    }),
+  });
+  const order = await res.json();
+  if (!res.ok) return json(502, { error: order?.error?.description || 'Could not start payment' });
+
+  await query(
+    `insert into donations (user_id, donor_name, phone, amount, razorpay_order_id)
+     values (:userId, :donorName, :phone, :amount, :orderId)`,
+    { userId, donorName, phone, amount: amount / 100, orderId: order.id }
+  );
+  await recordPaymentOrder(userId, 'donation', null, amount, order.id);
+
+  return json(200, { orderId: order.id, amount: order.amount, currency: order.currency, keyId: RAZORPAY_KEY_ID });
+}
+
+async function verifyDonation(userId, body) {
+  if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
+    return json(503, { error: 'Payments are not set up yet — please check back soon.' });
+  }
+
+  const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = body;
+  if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+    return json(400, { error: 'Missing payment details' });
+  }
+
+  const expected = crypto
+    .createHmac('sha256', RAZORPAY_KEY_SECRET)
+    .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+    .digest('hex');
+  if (expected !== razorpaySignature) return json(400, { error: 'Payment verification failed' });
+
+  const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+  const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpayOrderId}`, {
+    headers: { Authorization: `Basic ${auth}` },
+  });
+  const order = await orderRes.json();
+  if (!orderRes.ok) return json(502, { error: 'Could not verify payment' });
+  if (order.notes?.userId !== userId || order.notes?.kind !== 'donation') {
+    return json(400, { error: 'Payment verification failed' });
+  }
+  if (order.status !== 'paid') {
+    await markPaymentOrderStatus(razorpayOrderId, 'failed');
+    await query(`update donations set status = 'failed' where razorpay_order_id = :orderId`, {
+      orderId: razorpayOrderId,
+    });
+    return json(400, { error: 'Payment not completed' });
+  }
+
+  await markPaymentOrderStatus(razorpayOrderId, 'paid');
+  // amount_paid is Razorpay's own figure, so the recorded gift is what
+  // actually cleared rather than what the client asked for.
+  await query(
+    `update donations set status = 'paid', amount = :amount
+     where razorpay_order_id = :orderId and user_id = :userId`,
+    { amount: Number(order.amount_paid ?? order.amount) / 100, orderId: razorpayOrderId, userId }
+  );
+  return json(200, { ok: true });
+}
+
+// Public-facing, and deliberately thin: the running total, and — when a
+// mod has published it — who gave. Never who gave how much: individual
+// amounts are not in this response at all rather than merely hidden by
+// the page that renders it, so there is nothing to read out of the
+// network tab either.
+//
+// This route is registered on API Gateway without the JWT authorizer so
+// a signed-out visitor can see the total. That also means no claims
+// reach it even when a caller *is* signed in, which is why there is a
+// separate, authenticated getDonationAdmin below rather than a `mod`
+// branch in here — on this route nobody is ever identifiable.
+async function listDonations() {
+  const settings = await getDonationSettings();
+  const total = await queryOne(
+    `select coalesce(sum(amount), 0)::numeric as total, count(*)::int as cnt
+     from donations where status = 'paid'`
+  );
+
+  let donors = [];
+  if (settings.donorsPublic) {
+    donors = await listPaidDonors();
+  }
+
+  return json(200, {
+    // What the page shows. A mod's stated figure wins over the sum of
+    // this table, because gifts also arrive outside it.
+    totalRaised: settings.totalOverride ?? Number(total?.total ?? 0),
+    donationCount: total?.cnt ?? 0,
+    donors,
+    donorsVisible: settings.donorsPublic,
+  });
+}
+
+// The mod's view of the same page: the settings behind it, the figure
+// the table actually adds up to, and the donor list even while it is
+// private. Authenticated, so unlike listDonations it knows who is
+// asking.
+async function getDonationAdmin(userId) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const settings = await getDonationSettings();
+  const total = await queryOne(
+    `select coalesce(sum(amount), 0)::numeric as total from donations where status = 'paid'`
+  );
+  return json(200, {
+    ...settings,
+    actualTotal: Number(total?.total ?? 0),
+    donors: await listPaidDonors(),
+  });
+}
+
+async function listPaidDonors() {
+  const { rows } = await query(
+    `select donor_name, created_at from donations
+     where status = 'paid' order by created_at desc limit 200`
+  );
+  return rows.map((r) => ({ name: r.donor_name, at: r.created_at }));
+}
+
+async function getDonationSettings() {
+  const row = await queryOne(
+    'select total_override, donors_public from donation_settings where id = true'
+  );
+  return {
+    totalOverride: row?.total_override == null ? null : Number(row.total_override),
+    donorsPublic: !!row?.donors_public,
+  };
+}
+
+// Mod-only. Both fields are optional so either control can be used on
+// its own; sending `totalOverride: null` is how a mod goes back to
+// showing whatever the donations table actually adds up to.
+async function updateDonationSettings(userId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+
+  const patch = {};
+  if ('totalOverride' in body) {
+    if (body.totalOverride === null || body.totalOverride === '') {
+      patch.total_override = null;
+    } else {
+      const value = Number(body.totalOverride);
+      if (!Number.isFinite(value) || value < 0) return json(400, { error: 'Enter a valid amount' });
+      patch.total_override = value;
+    }
+  }
+  if ('donorsPublic' in body) patch.donors_public = !!body.donorsPublic;
+  if (Object.keys(patch).length === 0) return json(400, { error: 'Nothing to update' });
+
+  const sets = Object.keys(patch).map((col) => `${col} = :${col}`);
+  await query(
+    `update donation_settings
+     set ${sets.join(', ')}, updated_at = now(), updated_by = :userId
+     where id = true`,
+    { ...patch, userId }
+  );
+  return json(200, { ...(await getDonationSettings()) });
 }
 
 // ---- services ---------------------------------------------------------
@@ -1461,78 +3734,6 @@ async function listServiceRegistrations(userId, serviceId) {
   return json(200, { registrations });
 }
 
-// ---- alarm sounds (Water Reminders) ------------------------------------
-// Any signed-in user can browse these; only a mod can upload or remove one
-// (see isAdmin). Files go through a presigned S3 PUT (same reasoning as
-// book/video/service-cover uploads: bypasses Lambda's ~6MB synchronous
-// payload limit) rather than the gallery/pfp base64 route, since a
-// ringtone-length mp3 can run a couple MB.
-
-async function listAlarmSounds() {
-  const { rows } = await query(
-    `select id, label, s3_key, uploaded_by, created_at from alarm_sounds order by created_at desc limit 200`
-  );
-  const sounds = await Promise.all(rows.map(async (r) => ({
-    id: r.id,
-    label: r.label,
-    url: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: r.s3_key }), { expiresIn: 3600 }),
-    uploadedBy: r.uploaded_by,
-    createdAt: r.created_at,
-  })));
-  return json(200, { sounds });
-}
-
-async function presignAlarmSoundUpload(userId, body) {
-  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
-  if (!BOOKS_BUCKET) throw new Error('BOOKS_BUCKET is not configured');
-
-  const contentType = body.mimeType || 'audio/mpeg';
-  const ext = contentType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'mp3';
-  const key = `alarm-sounds/${userId}-${Date.now()}.${ext}`;
-  const uploadUrl = await getSignedUrl(
-    s3,
-    new PutObjectCommand({ Bucket: BOOKS_BUCKET, Key: key, ContentType: contentType }),
-    { expiresIn: 300 }
-  );
-  return json(200, { key, uploadUrl });
-}
-
-async function createAlarmSound(userId, body) {
-  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
-
-  const label = String(body.label || '').trim();
-  const key = String(body.s3Key || '').trim();
-  if (!label) return json(400, { error: 'A name for this ringtone is required' });
-  if (!key) return json(400, { error: 'An audio file is required' });
-
-  const row = await queryOne(
-    `insert into alarm_sounds (label, s3_key, uploaded_by) values (:label, :key, :userId)
-     returning id, label, s3_key, uploaded_by, created_at`,
-    { label, key, userId }
-  );
-  return json(201, {
-    sound: {
-      id: row.id,
-      label: row.label,
-      url: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: row.s3_key }), { expiresIn: 3600 }),
-      uploadedBy: row.uploaded_by,
-      createdAt: row.created_at,
-    },
-  });
-}
-
-async function deleteAlarmSound(userId, soundId) {
-  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
-  const row = await queryOne('select s3_key from alarm_sounds where id = :id', { id: soundId });
-  if (!row) return json(404, { error: 'Ringtone not found' });
-
-  await query('delete from alarm_sounds where id = :id', { id: soundId });
-  await s3.send(new DeleteObjectCommand({ Bucket: BOOKS_BUCKET, Key: row.s3_key })).catch((err) => {
-    console.error('deleteAlarmSound: failed to delete S3 object', err);
-  });
-  return json(200, { ok: true });
-}
-
 function tokensFromAuthResult(result) {
   return {
     idToken: result.IdToken,
@@ -1587,12 +3788,168 @@ async function uploadProfilePhoto(userId, base64, mimeType) {
   return json(200, { ok: true });
 }
 
+// Public (no auth) — the sign-up form's school picker needs this before an
+// account, let alone a session, exists. Matches name, area, OR any of the
+// school's aliases (see school_aliases — a mod-managed "also known as"
+// list), so typing any spelling a mod has registered still resolves to
+// the one canonical school_id rather than missing it entirely. DISTINCT
+// because a school can match through more than one joined alias row.
+async function searchSchools(qs) {
+  const search = (qs?.query || '').trim();
+  if (!search) return json(200, { schools: [] });
+  const { rows } = await query(
+    `select distinct s.id, s.name, s.area, s.city
+     from schools s
+     left join school_aliases sa on sa.school_id = s.id
+     where s.name ilike :q or s.area ilike :q or sa.alias ilike :q
+     order by s.name asc limit 25`,
+    { q: `%${search}%` }
+  );
+  return json(200, { schools: rows });
+}
+
+// Mod-only directory for Settings > Manage Schools — unlike searchSchools
+// above this returns everything (or everything matching, up to a cap)
+// rather than requiring a query, and includes each school's aliases so
+// the management UI can show/edit them inline.
+async function listAdminSchools(userId, qs) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const search = (qs?.query || '').trim();
+  const params = {};
+  let where = '';
+  if (search) {
+    where = 'where s.name ilike :q or s.area ilike :q or s.city ilike :q';
+    params.q = `%${search}%`;
+  }
+  const { rows } = await query(
+    `select s.id, s.name, s.area, s.city,
+            coalesce(
+              (select json_agg(json_build_object('id', sa.id, 'alias', sa.alias) order by sa.alias)
+               from school_aliases sa where sa.school_id = s.id),
+              '[]'
+            ) as aliases
+     from schools s
+     ${where}
+     order by s.name asc limit 300`,
+    params
+  );
+  // The RDS Data API's formatRecordsAs:'JSON' mode returns a json/jsonb
+  // column's value as a JSON-encoded string rather than a parsed value
+  // (unlike every plain column, which comes back already typed) — needs
+  // an explicit parse here or `aliases` reaches the client as text.
+  const schools = rows.map((r) => ({
+    ...r,
+    aliases: typeof r.aliases === 'string' ? JSON.parse(r.aliases) : r.aliases ?? [],
+  }));
+  return json(200, { schools });
+}
+
+// Case-insensitively idempotent on (name, area): re-adding one that
+// already exists just hands back the existing row instead of a near-
+// duplicate with its own school_id (which school-targeted notifications
+// would otherwise have to treat as a different school).
+async function createSchoolAdmin(userId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const name = String(body.name || '').trim();
+  const area = String(body.area || '').trim();
+  const city = String(body.city || '').trim();
+  if (!name) return json(400, { error: 'School name is required' });
+  if (name.length > 200) return json(400, { error: 'School name is too long' });
+
+  const existing = await queryOne(
+    `select id, name, area, city from schools where lower(name) = lower(:name) and lower(coalesce(area, '')) = lower(:area)`,
+    { name, area }
+  );
+  if (existing) return json(200, { school: existing });
+
+  const created = await queryOne(
+    `insert into schools (name, area, city, created_by) values (:name, :area, :city, :userId)
+     returning id, name, area, city`,
+    { name, area: area || null, city: city || null, userId }
+  );
+  return json(201, { school: created });
+}
+
+// Also pushes the edited name/area onto every profile already pointing at
+// this school_id, so their denormalized school_name/school_area (kept for
+// every existing display that reads those columns directly) don't go
+// stale the moment a mod corrects a typo or moves the school.
+async function updateSchoolAdmin(userId, schoolId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const name = String(body.name || '').trim();
+  const area = String(body.area || '').trim();
+  const city = String(body.city || '').trim();
+  if (!name) return json(400, { error: 'School name is required' });
+  if (name.length > 200) return json(400, { error: 'School name is too long' });
+
+  const school = await queryOne('select id from schools where id = :id', { id: schoolId });
+  if (!school) return json(404, { error: 'School not found' });
+
+  const conflict = await queryOne(
+    `select id from schools where lower(name) = lower(:name) and lower(coalesce(area, '')) = lower(:area) and id != :id`,
+    { name, area, id: schoolId }
+  );
+  if (conflict) return json(409, { error: 'Another school already has that name and area' });
+
+  await query('update schools set name = :name, area = :area, city = :city where id = :id', {
+    name, area: area || null, city: city || null, id: schoolId,
+  });
+  await query('update profiles set school_name = :name, school_area = :area where school_id = :id', {
+    name, area: area || null, id: schoolId,
+  });
+  return json(200, { school: { id: schoolId, name, area: area || null, city: city || null } });
+}
+
+// Deleting a school nulls out profiles.school_id and
+// notifications.target_school_id for anyone pointing at it (both FKs are
+// ON DELETE SET NULL) and cascades its aliases (ON DELETE CASCADE) —
+// nothing else needs cleaning up here.
+async function deleteSchoolAdmin(userId, schoolId) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  await query('delete from schools where id = :id', { id: schoolId });
+  return json(200, { ok: true });
+}
+
+async function addSchoolAlias(userId, schoolId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const alias = String(body.alias || '').trim();
+  if (!alias) return json(400, { error: 'Alias is required' });
+  if (alias.length > 200) return json(400, { error: 'Alias is too long' });
+
+  const school = await queryOne('select id from schools where id = :id', { id: schoolId });
+  if (!school) return json(404, { error: 'School not found' });
+
+  const existingAlias = await queryOne(
+    'select id, school_id from school_aliases where lower(alias) = lower(:alias)',
+    { alias }
+  );
+  if (existingAlias) {
+    if (existingAlias.school_id === schoolId) return json(200, { alias: { id: existingAlias.id, alias } });
+    return json(409, { error: 'That name is already an alias of a different school' });
+  }
+  const existingSchool = await queryOne('select id from schools where lower(name) = lower(:alias)', { alias });
+  if (existingSchool) return json(409, { error: "That name is already a school's own name" });
+
+  const created = await queryOne(
+    `insert into school_aliases (school_id, alias) values (:schoolId, :alias) returning id, alias`,
+    { schoolId, alias }
+  );
+  return json(201, { alias: created });
+}
+
+async function deleteSchoolAlias(userId, schoolId, aliasId) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  await query('delete from school_aliases where id = :id and school_id = :schoolId', { id: aliasId, schoolId });
+  return json(200, { ok: true });
+}
+
 async function signUp(body) {
   const {
-    email, password, fullName, mobileNumber, country, state, city,
-    occupation, schoolName, schoolClass, rollNumber,
+    password, fullName, mobileNumber, country, state, city,
+    occupation, schoolId, schoolName, schoolArea, schoolClass, rollNumber,
     tutorIdPhotoBase64, tutorIdPhotoMimeType,
   } = body;
+  const email = String(body.email || '').trim().toLowerCase();
   if (!email || !password) return json(400, { error: 'Email and password are required' });
 
   const normalizedOccupation = occupation ? String(occupation).trim().toLowerCase() : null;
@@ -1600,7 +3957,7 @@ async function signUp(body) {
     return json(400, { error: 'Invalid occupation' });
   }
   if (normalizedOccupation === 'cap_tutor' && !tutorIdPhotoBase64) {
-    return json(400, { error: 'A photo of your CAP tutor ID card is required' });
+    return json(400, { error: 'A photo of your CAP educator ID card is required' });
   }
 
   const userPoolId = process.env.COGNITO_USER_POOL_ID;
@@ -1636,12 +3993,12 @@ async function signUp(body) {
   await query(
     `insert into profiles (
        id, full_name, mobile_number, country, state, city, role,
-       occupation, school_name, school_class, roll_number,
+       occupation, school_id, school_name, school_area, school_class, roll_number,
        tutor_status, tutor_id_photo_key, tutor_requested_at
      )
      values (
        :id, :fullName, :mobileNumber, :country, :state, :city, 'member',
-       :occupation, :schoolName, :schoolClass, :rollNumber,
+       :occupation, :schoolId, :schoolName, :schoolArea, :schoolClass, :rollNumber,
        :tutorStatus, :tutorIdPhotoKey, :tutorRequestedAt
      )
      on conflict (id) do nothing`,
@@ -1653,7 +4010,9 @@ async function signUp(body) {
       state: state ?? null,
       city: city ?? null,
       occupation: normalizedOccupation,
+      schoolId: schoolId ?? null,
       schoolName: schoolName ?? null,
+      schoolArea: schoolArea ?? null,
       schoolClass: schoolClass ?? null,
       rollNumber: rollNumber ?? null,
       tutorStatus: normalizedOccupation === 'cap_tutor' ? 'pending' : null,
@@ -1672,32 +4031,38 @@ async function signUp(body) {
 }
 
 async function signIn(body) {
-  const { email, password } = body;
+  const { password } = body;
+  const email = String(body.email || '').trim().toLowerCase();
   if (!email || !password) return json(400, { error: 'Email and password are required' });
+  let auth;
   try {
-    const auth = await cognito.send(new AdminInitiateAuthCommand({
+    auth = await cognito.send(new AdminInitiateAuthCommand({
       UserPoolId: process.env.COGNITO_USER_POOL_ID,
       ClientId: process.env.COGNITO_CLIENT_ID,
       AuthFlow: 'ADMIN_USER_PASSWORD_AUTH',
       AuthParameters: { USERNAME: email, PASSWORD: password },
     }));
-    return json(200, tokensFromAuthResult(auth.AuthenticationResult));
   } catch {
     return json(401, { error: 'Invalid email or password' });
   }
+
+  const tokens = tokensFromAuthResult(auth.AuthenticationResult);
+  const restriction = await checkAccountRestriction(decodeJwtSub(tokens.idToken));
+  if (restriction) return json(403, { error: restriction });
+  return json(200, tokens);
 }
 
 async function refreshSession(body) {
   const { refreshToken } = body;
   if (!refreshToken) return json(400, { error: 'refreshToken is required' });
+  let auth;
   try {
-    const auth = await cognito.send(new AdminInitiateAuthCommand({
+    auth = await cognito.send(new AdminInitiateAuthCommand({
       UserPoolId: process.env.COGNITO_USER_POOL_ID,
       ClientId: process.env.COGNITO_CLIENT_ID,
       AuthFlow: 'REFRESH_TOKEN_AUTH',
       AuthParameters: { REFRESH_TOKEN: refreshToken },
     }));
-    return json(200, tokensFromAuthResult(auth.AuthenticationResult));
   } catch (error) {
     // Only Cognito explicitly saying the refresh token itself is bad
     // (revoked, expired, or the user disabled/deleted) should sign anyone
@@ -1709,6 +4074,11 @@ async function refreshSession(body) {
     }
     return json(503, { error: 'Could not refresh session right now. Please try again.' });
   }
+
+  const tokens = tokensFromAuthResult(auth.AuthenticationResult);
+  const restriction = await checkAccountRestriction(decodeJwtSub(tokens.idToken));
+  if (restriction) return json(403, { error: restriction });
+  return json(200, tokens);
 }
 
 async function deleteAccount(userId, email, password) {
@@ -1730,9 +4100,1575 @@ async function deleteAccount(userId, email, password) {
   return json(200, { ok: true });
 }
 
+async function changePassword(email, body) {
+  const currentPassword = String(body.currentPassword || '');
+  const newPassword = String(body.newPassword || '');
+  if (!currentPassword || !newPassword) {
+    return json(400, { error: 'Current and new password are required' });
+  }
+
+  const userPoolId = process.env.COGNITO_USER_POOL_ID;
+  const clientId = process.env.COGNITO_CLIENT_ID;
+  try {
+    await cognito.send(new AdminInitiateAuthCommand({
+      UserPoolId: userPoolId,
+      ClientId: clientId,
+      AuthFlow: 'ADMIN_USER_PASSWORD_AUTH',
+      AuthParameters: { USERNAME: email, PASSWORD: currentPassword },
+    }));
+  } catch {
+    return json(401, { error: 'Incorrect current password' });
+  }
+
+  try {
+    await cognito.send(new AdminSetUserPasswordCommand({
+      UserPoolId: userPoolId, Username: email, Password: newPassword, Permanent: true,
+    }));
+  } catch (err) {
+    return json(400, { error: err.message || 'Could not set the new password' });
+  }
+  return json(200, { ok: true });
+}
+
+// ---- forgot password ---------------------------------------------------
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+const MAX_OTP_ATTEMPTS = 5;
+
+function hashOtp(code) {
+  return crypto.createHash('sha256').update(code).digest('hex');
+}
+
+function generateOtp() {
+  return String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+}
+
+async function sendOtpEmail(email, code) {
+  const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      service_id: EMAILJS_SERVICE_ID,
+      template_id: EMAILJS_TEMPLATE_ID,
+      user_id: EMAILJS_PUBLIC_KEY,
+      accessToken: EMAILJS_PRIVATE_KEY,
+      template_params: { to_email: email, passcode: code },
+    }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`EmailJS send failed (${res.status}): ${text.slice(0, 300)}`);
+  }
+}
+
+async function requestPasswordReset(body) {
+  const email = String(body.email || '').trim().toLowerCase();
+  if (!email) return json(400, { error: 'Email is required' });
+
+  const user = await queryOne('select id from users where lower(email) = :email', { email });
+  if (!user) return json(404, { error: 'This email has no account' });
+
+  const code = generateOtp();
+  await query(
+    `insert into password_reset_codes (email, code_hash, expires_at, attempts, verified)
+     values (:email, :codeHash, :expiresAt::timestamptz, 0, false)
+     on conflict (email) do update set
+       code_hash = :codeHash, expires_at = :expiresAt::timestamptz, attempts = 0, verified = false`,
+    { email, codeHash: hashOtp(code), expiresAt: new Date(Date.now() + OTP_TTL_MS).toISOString() }
+  );
+
+  await sendOtpEmail(email, code);
+  return json(200, { ok: true });
+}
+
+async function verifyPasswordResetCode(body) {
+  const email = String(body.email || '').trim().toLowerCase();
+  const code = String(body.code || '').trim();
+  if (!email || !code) return json(400, { error: 'Email and code are required' });
+
+  const row = await queryOne('select * from password_reset_codes where email = :email', { email });
+  if (!row) return json(400, { error: 'Request a new code first' });
+  if (row.attempts >= MAX_OTP_ATTEMPTS) return json(429, { error: 'Too many attempts. Request a new code.' });
+  if (new Date(row.expires_at) < new Date()) return json(400, { error: 'Code expired. Request a new one.' });
+
+  if (row.code_hash !== hashOtp(code)) {
+    await query('update password_reset_codes set attempts = attempts + 1 where email = :email', { email });
+    return json(400, { error: 'Incorrect code' });
+  }
+
+  await query('update password_reset_codes set verified = true where email = :email', { email });
+  return json(200, { ok: true });
+}
+
+// Opens a session for someone who has proved control of their email with an
+// OTP but has given no password — the "Skip for now" branch of the
+// forgot-password dialog, where the whole point is that their existing
+// password stays exactly as it is. Setting a throwaway password to sign in
+// with would destroy the one they chose to keep, so that is not an option.
+//
+// Cognito will not issue tokens without some credential, so this drives both
+// halves of its custom-auth flow server side. The credential is a 60-second
+// HMAC over the email, keyed with a secret shared only with the challenge
+// triggers in aws/lambda-auth-challenge. That is what makes it safe for the
+// app client to permit CUSTOM_AUTH at all: enabling the flow lets anyone
+// holding the public client id *start* it, but only this function can
+// produce an answer the trigger will accept, and the OTP itself never
+// travels through Cognito.
+//
+// Callers must have already checked the OTP against password_reset_codes.
+async function issueSessionWithoutPassword(email, code) {
+  const started = await cognito.send(new AdminInitiateAuthCommand({
+    UserPoolId: process.env.COGNITO_USER_POOL_ID,
+    ClientId: process.env.COGNITO_CLIENT_ID,
+    AuthFlow: 'CUSTOM_AUTH',
+    AuthParameters: { USERNAME: email },
+  }));
+
+  // The OTP is the answer. handleCognitoTrigger re-checks it against
+  // password_reset_codes rather than trusting this call, so the fact that
+  // the caller is us buys nothing — the code has to be genuinely right and
+  // genuinely verified.
+  const answered = await cognito.send(new AdminRespondToAuthChallengeCommand({
+    UserPoolId: process.env.COGNITO_USER_POOL_ID,
+    ClientId: process.env.COGNITO_CLIENT_ID,
+    ChallengeName: 'CUSTOM_CHALLENGE',
+    Session: started.Session,
+    ChallengeResponses: { USERNAME: email, ANSWER: code },
+  }));
+
+  if (!answered.AuthenticationResult) throw new Error('Custom auth did not return tokens');
+  return tokensFromAuthResult(answered.AuthenticationResult);
+}
+
+// Signs in on a verified reset code alone, leaving the password untouched.
+// Same single-use rule as resetPasswordWithCode: a code buys either one
+// password change or one session, never both and never twice.
+async function sessionFromResetCode(body) {
+  const email = String(body.email || '').trim().toLowerCase();
+  const code = String(body.code || '').trim();
+  if (!email || !code) return json(400, { error: 'Email and code are required' });
+
+  const row = await queryOne('select * from password_reset_codes where email = :email', { email });
+  // `verified` is what separates this from an unchecked code: the OTP must
+  // already have been through /verify, which is where attempts are counted.
+  if (!row || !row.verified || row.code_hash !== hashOtp(code)) {
+    return json(400, { error: 'Verify your code again before signing in' });
+  }
+  if (new Date(row.expires_at) < new Date()) return json(400, { error: 'Code expired. Request a new one.' });
+
+  let tokens;
+  try {
+    tokens = await issueSessionWithoutPassword(email, code);
+  } catch (err) {
+    // Logged, not swallowed: every way this fails (custom auth not enabled
+    // on the client, triggers not attached, the trigger rejecting the
+    // answer) produces the same sentence for the user, so without this
+    // there is nothing anywhere saying which of them it was.
+    console.error('sessionFromResetCode: custom auth failed', err?.name, err?.message);
+    return json(500, { error: 'Could not start a session. Please sign in with your password.' });
+  }
+
+  // Spent only once it actually bought something.
+  await query('delete from password_reset_codes where email = :email', { email });
+
+  // The same gate /auth/signin applies, so this cannot become a way back in
+  // for a blocked or suspended account.
+  const restriction = await checkAccountRestriction(decodeJwtSub(tokens.idToken));
+  if (restriction) return json(403, { error: restriction });
+  return json(200, tokens);
+}
+
+async function resetPasswordWithCode(body) {
+  const email = String(body.email || '').trim().toLowerCase();
+  const code = String(body.code || '').trim();
+  const { password } = body;
+  if (!email || !code || !password) return json(400, { error: 'Email, code and new password are required' });
+
+  const row = await queryOne('select * from password_reset_codes where email = :email', { email });
+  if (!row || !row.verified || row.code_hash !== hashOtp(code)) {
+    return json(400, { error: 'Verify your code again before setting a new password' });
+  }
+  if (new Date(row.expires_at) < new Date()) return json(400, { error: 'Code expired. Request a new one.' });
+
+  await cognito.send(new AdminSetUserPasswordCommand({
+    UserPoolId: process.env.COGNITO_USER_POOL_ID, Username: email, Password: password, Permanent: true,
+  }));
+  // Single-use: the code is spent the moment it buys a password change, so
+  // it can't be replayed into a second one (or, below, a second session).
+  await query('delete from password_reset_codes where email = :email', { email });
+
+  // Hand back a session as well, so finishing a reset lands the user signed
+  // in rather than back at a login form typing the password they just chose.
+  // This needs no passwordless flow: `password` is known here because it was
+  // just set, so this is an ordinary sign-in the server performs on their
+  // behalf, and it is the same code path /auth/signin uses.
+  let auth;
+  try {
+    auth = await cognito.send(new AdminInitiateAuthCommand({
+      UserPoolId: process.env.COGNITO_USER_POOL_ID,
+      ClientId: process.env.COGNITO_CLIENT_ID,
+      AuthFlow: 'ADMIN_USER_PASSWORD_AUTH',
+      AuthParameters: { USERNAME: email, PASSWORD: password },
+    }));
+  } catch {
+    // The password really did change; only the convenience session failed.
+    // Reporting an error here would be a lie that sends them to re-enter a
+    // code that no longer exists, so this degrades to the old behaviour and
+    // the client falls back to asking them to sign in.
+    return json(200, { ok: true });
+  }
+
+  const tokens = tokensFromAuthResult(auth.AuthenticationResult);
+  // Same gate /auth/signin applies. Without it a blocked or suspended
+  // account could use password reset as a way back in.
+  const restriction = await checkAccountRestriction(decodeJwtSub(tokens.idToken));
+  if (restriction) return json(403, { error: restriction });
+  return json(200, { ok: true, ...tokens });
+}
+
+// ---- career planner -------------------------------------------------------
+
+async function getCareerPlannerCreditsRow(userId) {
+  const row = await queryOne('select credits from career_planner_credits where user_id = :userId', { userId });
+  if (row) return row;
+  await query(
+    'insert into career_planner_credits (user_id) values (:userId) on conflict (user_id) do nothing',
+    { userId }
+  );
+  return { credits: CAREER_PLANNER_SIGNUP_CREDITS };
+}
+
+async function getCareerPlannerStatus(userId) {
+  if (await isAdmin(userId)) return json(200, { isMod: true, credits: null });
+  const row = await getCareerPlannerCreditsRow(userId);
+  return json(200, { isMod: false, credits: row.credits });
+}
+
+// `note` stays short for every tier (max ~12 words) since it's drawn inside
+// the client's fixed-size SVG box (FlowChartView) — there's no safe way to
+// guarantee a longer string doesn't get truncated there. The tier-specific
+// richness that actually justifies Vs Pro/Vs Max costing more (explanation,
+// duration, cost, tip) lives in separate per-node fields instead, which the
+// client renders as a plain scrollable "Level details" list below the
+// chart — see the result step in CareerPlannerPage.js — so none of it is
+// ever at risk of being cut off by the chart's own box sizing.
+const CAREER_PLAN_RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    nodes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          title: { type: 'string' },
+          note: { type: 'string' },
+          // Vs Pro and Vs Max only (see tierPromptInstructions below).
+          explanation: { type: 'string' },
+          durationApprox: { type: 'string' },
+          // Vs Max only.
+          costApprox: { type: 'string' },
+          tip: { type: 'string' },
+        },
+        required: ['id', 'title'],
+      },
+    },
+    edges: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { from: { type: 'string' }, to: { type: 'string' } },
+        required: ['from', 'to'],
+      },
+    },
+    goals: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          linkedNodeId: { type: 'string' },
+        },
+        required: ['title'],
+      },
+    },
+    // Vs Pro and Vs Max only — omitted by Vs Basic, which is exactly what
+    // keeps that tier's output genuinely lighter than what Vs Pro/Vs Max
+    // pay more credits for.
+    totalDurationApprox: { type: 'string' },
+    // Vs Max only.
+    totalCostApprox: { type: 'string' },
+    alternativePaths: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['nodes', 'edges'],
+};
+
+const GEMINI_OUTAGE_MESSAGE =
+  'Gemini API: every configured API key just failed for a Career Planner request. The service may be down or all keys may be out of quota — check Settings > Gemini API and your Google AI Studio keys.';
+
+// Fires once all configured keys have failed a single request — almost
+// always either a real Gemini outage or every key's daily/per-minute quota
+// run out together. Throttled to once per 30 minutes (checked by looking
+// for the same message already posted in that window) so a sustained
+// outage with many failing users doesn't flood every mod's inbox with one
+// notification per failed request.
+async function notifyModsOfGeminiOutage(triggeringUserId) {
+  const recent = await queryOne(
+    `select 1 from notifications where message = :message and created_at > now() - interval '30 minutes' limit 1`,
+    { message: GEMINI_OUTAGE_MESSAGE }
+  );
+  if (recent) return;
+
+  const { rows: mods } = await query(`select id from profiles where lower(role) = 'mod'`);
+  for (const mod of mods) {
+    await query('insert into notifications (sender_id, recipient_id, message) values (:sender, :recipient, :message)', {
+      sender: triggeringUserId, recipient: mod.id, message: GEMINI_OUTAGE_MESSAGE,
+    });
+  }
+}
+
+// What each paid tier actually gets back is genuinely different content,
+// not just a label — this is what the compare-models table in the app
+// promises, and what justifies charging Vs Pro/Vs Max more credits than
+// Vs Basic for the same Gemini call shape.
+function tierPromptInstructions(model) {
+  if (model === 'vs_max') {
+    return `Every node's "note" stays brief (max 12 words) — just what that stage is about; it's drawn inside a small fixed-size box, so do not put the richer detail there. Instead, for EVERY node also include: "explanation" (max 30 words, what to actually do at that stage), "durationApprox" (a short string like "~8 months", how long that stage itself takes), "costApprox" (a short string like "~₹30,000", roughly how much money that stage costs in INR), and "tip" (max 15 words, one practical tip for that stage). Also include "totalDurationApprox" (a short string like "~4 years") and "totalCostApprox" (a short string like "~₹2,00,000") estimating the whole path to the Aim, and "alternativePaths" — an array of 2-3 short strings, each describing a different realistic way to reach the same Aim.`;
+  }
+  if (model === 'vs_pro') {
+    return `Every node's "note" stays brief (max 12 words) — just what that stage is about; it's drawn inside a small fixed-size box, so do not put the richer detail there. Instead, for EVERY node also include "explanation" (max 30 words, what to actually do at that stage) and "durationApprox" (a short string like "~8 months", how long that stage itself takes). Also include "totalDurationApprox" (a short string like "~4 years") estimating the whole path to the Aim. Do not include "costApprox", "tip", "totalCostApprox", or "alternativePaths" for any node.`;
+  }
+  return `Keep each node's "note" brief (max 12 words) — just what that stage is about. Do not include "explanation", "durationApprox", "costApprox", "tip", "totalDurationApprox", "totalCostApprox", or "alternativePaths" anywhere in the response.`;
+}
+
+function buildCareerPlanPrompt(input) {
+  return `You are planning a clear, step-by-step career path for a student in India.
+
+Student details:
+- Name: ${input.fullName}
+- Currently studying: ${input.currentStage}
+- Aim: ${input.aim}
+- Short-term goals: ${input.shortTermGoals || 'None given'}
+- Willing to study outside India: ${input.willingAbroad ? 'Yes' : 'No'}
+
+The very first node should reflect where the student actually is right now
+(their current stage above), not a generic starting point — the path is
+specifically from there to the Aim.
+
+Return ONLY JSON matching the given schema: an ordered list of "nodes" (each
+a milestone stage from where the student is now through to achieving their
+Aim, id = a short slug, title = max 5 words, plain text only, no markdown, no
+special characters), "edges" connecting each node to the next one in
+sequence (from/to = node ids) so the whole thing forms one linear path, and
+"goals" (each of the student's short-term goals as a short title of max 6
+words, with linkedNodeId pointing at whichever node in the main path that
+goal should be achieved alongside — omit "goals" entirely if no short-term
+goals were given). Keep the whole path to at most 10 nodes.
+
+${tierPromptInstructions(input.model)}`;
+}
+
+async function callGeminiForCareerPlan(input) {
+  const prompt = buildCareerPlanPrompt(input);
+
+  // Gemini returns a 503 "overloaded/high demand" error fairly often during
+  // demand spikes — that's transient on Google's end, so a 503 gets one
+  // quick same-key retry. Anything else (429 quota, a bad/suspended key,
+  // etc.) shifts to the next configured key immediately instead — with 11
+  // keys in play, trying another key is always cheaper than waiting out a
+  // key that's actually out of quota. Lambda's own timeout is 28s;
+  // DEADLINE_MS leaves real margin so a bad run of keys can't combine with
+  // retry backoff to blow past it — once elapsed time crosses it, this
+  // stops trying further keys/retries and just reports whatever error it
+  // last saw.
+  const DEADLINE_MS = 24_000;
+  // Only a same-key 503 retry (see below) ever waits this long — kept short
+  // since with 11 keys configured, most failures shift to a fresh key
+  // immediately rather than pausing here at all.
+  const RETRY_DELAY_MS = 300;
+  // A hanging key (no response at all, same symptom as the retired
+  // gemini-3.8-flash model's demand-spike hangs) would otherwise burn the
+  // *entire* 28s Lambda timeout on one single attempt — the DEADLINE_MS
+  // check between attempts never gets a chance to run if the attempt
+  // itself never resolves. This bounds each individual attempt so a dead
+  // key gets abandoned quickly and the loop actually reaches the next key.
+  // Raised from the original 7s once Vs Pro/Vs Max started asking for a
+  // much larger structured reply per node (explanation/duration/cost/tip,
+  // not just a title) — real, successful generations were measured taking
+  // 8-9s for those tiers and getting aborted here as false "timeouts" even
+  // though Gemini was still actively working on a good answer.
+  const PER_ATTEMPT_TIMEOUT_MS = 12_000;
+  const startedAt = Date.now();
+  let res;
+  let data;
+  let lastError;
+
+  // Every call otherwise starts at key[0], so under real concurrent traffic
+  // that one key alone would absorb everything up to its own RPM/RPD cap
+  // before any other key ever gets used. Starting from a random offset each
+  // time spreads load across all configured keys statistically, while still
+  // falling through the rest (wrapping around) if the chosen one fails.
+  const keyCount = GEMINI_API_KEYS.length;
+  const startIndex = keyCount ? Math.floor(Math.random() * keyCount) : 0;
+
+  let ok = false;
+  outer: for (let k = 0; k < keyCount; k += 1) {
+    const keyIndex = (startIndex + k) % keyCount;
+    const key = GEMINI_API_KEYS[keyIndex];
+    for (let attempt = 0; attempt <= 1; attempt += 1) {
+      const remainingMs = DEADLINE_MS - (Date.now() - startedAt);
+      if (remainingMs <= 0) break outer;
+      // A network-level failure (DNS, socket reset, a non-JSON body from
+      // some intermediary) throws instead of giving a normal error status —
+      // without this try/catch, that would abort the whole loop on the
+      // first key instead of falling through to the rest.
+      const abortController = new AbortController();
+      // Capped to whatever's left of DEADLINE_MS, not a flat
+      // PER_ATTEMPT_TIMEOUT_MS — the deadline check above only runs *between*
+      // attempts, so an attempt that starts late in the budget could
+      // otherwise still run the full 12s and land past DEADLINE_MS/Lambda's
+      // own 28s timeout. When that happened for real (two separate requests
+      // hit Lambda's hard 28000ms limit on 2026-11-28), Lambda killed the
+      // function mid-attempt with no response at all, so API Gateway
+      // returned a bare 500 instead of this function's own 503 JSON —
+      // confirmed in CloudWatch (REPORT lines reading "Status: timeout").
+      const abortTimer = setTimeout(() => abortController.abort(), Math.min(PER_ATTEMPT_TIMEOUT_MS, remainingMs));
+      try {
+        res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${key}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: abortController.signal,
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                responseMimeType: 'application/json',
+                responseSchema: CAREER_PLAN_RESPONSE_SCHEMA,
+                // This task is a short structured-JSON mapping, not something
+                // that benefits from extended reasoning — without this, the
+                // model's default "thinking" pass was regularly running past
+                // the Lambda's own 28s timeout (confirmed in CloudWatch: full
+                // 28000ms "Status: timeout" on most calls). GEMINI_MODEL is a
+                // Flash-Lite tier model, which — unlike plain Flash — rejects
+                // thinkingBudget: 0 outright with a 400 (confirmed in
+                // CloudWatch: every key failing instantly with "Request
+                // contains an invalid argument" the moment this switched to
+                // -lite). Flash-Lite's equivalent off-switch is thinkingLevel.
+                thinkingConfig: { thinkingLevel: 'minimal' },
+              },
+            }),
+          }
+        );
+        data = await res.json();
+      } catch (err) {
+        lastError = abortController.signal.aborted
+          ? new Error(`Gemini request timed out after ${Math.min(PER_ATTEMPT_TIMEOUT_MS, remainingMs)}ms`)
+          : err instanceof Error ? err : new Error(String(err));
+        // A timeout/network failure isn't Google's transient "overloaded"
+        // 503 (the one case worth a same-key retry below) — it's just as
+        // likely this key/connection is bad, so shift to the next key right
+        // away rather than spending another PER_ATTEMPT_TIMEOUT_MS on it.
+        // With 11 keys configured, two 12s attempts on one hanging key used
+        // to burn the entire DEADLINE_MS budget and leave every other key
+        // untried.
+        console.log(`Gemini call errored on key index ${keyIndex}: ${lastError.message} (shifting to next key)`);
+        break;
+      } finally {
+        clearTimeout(abortTimer);
+      }
+
+      if (res.ok) {
+        ok = true;
+        console.log(`Gemini call succeeded on key index ${keyIndex} of ${keyCount} (started at ${startIndex})`);
+        break outer;
+      }
+
+      lastError = new Error(data?.error?.message || `Gemini request failed (${res.status})`);
+      // 429 means THIS key is out of quota (per-minute or daily) — that
+      // won't un-exhaust itself in the next few hundred ms, so with 11 keys
+      // configured it's cheaper to shift to the next one immediately than
+      // to burn a retry + delay on a key that's going to fail again. 503
+      // ("overloaded", Google's own transient demand-spike error) is the
+      // only one worth one quick same-key retry.
+      const sameKeyRetryable = res.status === 503;
+      console.log(`Gemini call failed on key index ${keyIndex}: HTTP ${res.status} (${sameKeyRetryable ? 'retrying' : 'shifting to next key'})`);
+      if (!sameKeyRetryable) break;
+      if (attempt < 1) await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    }
+  }
+
+  if (!ok) throw lastError || new Error('No Gemini API key is configured');
+  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) throw new Error('Gemini returned no content');
+
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('Gemini returned invalid JSON');
+  }
+  if (!Array.isArray(parsed.nodes) || !parsed.nodes.length || !Array.isArray(parsed.edges)) {
+    throw new Error('Gemini returned an unexpected shape');
+  }
+  return parsed;
+}
+
+async function generateCareerPlan(userId, body) {
+  const model = String(body.model || '').trim();
+  const cost = CAREER_PLANNER_MODEL_COSTS[model];
+  if (!cost) return json(400, { error: 'A valid model (vs_basic, vs_pro, vs_max) is required' });
+
+  const planTitle = String(body.planTitle || '').trim();
+  const currentStage = String(body.currentStage || '').trim();
+  const aim = String(body.aim || '').trim();
+  // Vs Basic never asks for this in the wizard — ignoring whatever a client
+  // sent anyway keeps the tiers' actual content gap (see tierPromptInstructions)
+  // honest rather than something a tampered request could bypass for free.
+  const shortTermGoals = model === 'vs_basic' ? '' : String(body.shortTermGoals || '').trim();
+  const willingAbroad = !!body.willingAbroad;
+  if (!currentStage || !aim) return json(400, { error: 'Current education stage and Aim are required' });
+  if (!GEMINI_API_KEYS.length) {
+    return json(503, { error: 'Career Planner is not set up yet — please check back soon.' });
+  }
+
+  // Checked here but only actually spent after Gemini succeeds below — a
+  // transient Gemini failure shouldn't cost the user their credits.
+  const mod = await isAdmin(userId);
+  if (!mod) {
+    const row = await getCareerPlannerCreditsRow(userId);
+    if (row.credits < cost) return json(402, { error: 'insufficient_credits' });
+  }
+
+  const profile = await queryOne('select full_name from profiles where id = :id', { id: userId });
+  const input = { fullName: profile?.full_name || 'Student', currentStage, aim, shortTermGoals, willingAbroad, model, planTitle };
+
+  let result;
+  try {
+    result = await callGeminiForCareerPlan(input);
+  } catch (err) {
+    console.error('Gemini call failed (all configured keys exhausted):', err);
+    await notifyModsOfGeminiOutage(userId);
+    return json(503, { error: 'This service is unavailable today. Please check back later.' });
+  }
+
+  if (!mod) {
+    await query('update career_planner_credits set credits = credits - :cost, updated_at = now() where user_id = :userId', { cost, userId });
+  }
+
+  const row = await queryOne(
+    `insert into career_planner_generations (user_id, input, result, model) values (:userId, :input::jsonb, :result::jsonb, :model)
+     returning id, created_at`,
+    { userId, input: JSON.stringify(input), result: JSON.stringify(result), model }
+  );
+  return json(200, { id: row.id, createdAt: row.created_at, input, result });
+}
+
+async function getCareerPlannerHistory(userId) {
+  const { rows } = await query(
+    'select id, input, result, created_at from career_planner_generations where user_id = :userId order by created_at desc limit 100',
+    { userId }
+  );
+  return json(200, { generations: rows });
+}
+
+async function createCareerPlannerCreditsOrder(userId, body) {
+  if (await isAdmin(userId)) return json(400, { error: 'Career Planner is unlimited for moderators' });
+  if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
+    return json(503, { error: 'Payments are not set up yet — please check back soon.' });
+  }
+  const credits = Number(body.credits);
+  if (!Number.isInteger(credits) || credits < MIN_TOPUP_CREDITS) {
+    return json(400, { error: `Enter at least ${MIN_TOPUP_CREDITS} credits` });
+  }
+  const rupees = Math.max(1, Math.ceil(credits / CREDITS_PER_RUPEE));
+  const amount = rupees * 100;
+  const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+  const res = await fetch('https://api.razorpay.com/v1/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Basic ${auth}` },
+    body: JSON.stringify({
+      amount,
+      currency: 'INR',
+      receipt: `cp_credits_${userId}_${Date.now()}`.slice(0, 40),
+      // `credits` travels in the order's own notes so verify (below) credits
+      // exactly what was actually paid for, never a second number the
+      // client could send differently at verify time.
+      notes: { userId, purpose: 'career_planner_credits', credits: String(credits) },
+    }),
+  });
+  const order = await res.json();
+  if (!res.ok) return json(502, { error: order?.error?.description || 'Could not start payment' });
+  await recordPaymentOrder(userId, 'career_credits', null, amount, order.id);
+  return json(200, { orderId: order.id, amount: order.amount, currency: order.currency, keyId: RAZORPAY_KEY_ID, credits, rupees });
+}
+
+async function verifyCareerPlannerCreditsPurchase(userId, body) {
+  if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
+    return json(503, { error: 'Payments are not set up yet — please check back soon.' });
+  }
+  const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = body;
+  if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+    return json(400, { error: 'Missing payment details' });
+  }
+
+  const expected = crypto
+    .createHmac('sha256', RAZORPAY_KEY_SECRET)
+    .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+    .digest('hex');
+  if (expected !== razorpaySignature) return json(400, { error: 'Payment verification failed' });
+
+  const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+  const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpayOrderId}`, {
+    headers: { Authorization: `Basic ${auth}` },
+  });
+  const order = await orderRes.json();
+  if (!orderRes.ok) return json(502, { error: 'Could not verify payment' });
+  if (order.notes?.purpose !== 'career_planner_credits' || order.notes?.userId !== userId) {
+    return json(400, { error: 'Payment verification failed' });
+  }
+  if (order.status !== 'paid') {
+    await markPaymentOrderStatus(razorpayOrderId, 'failed');
+    return json(400, { error: 'Payment not completed' });
+  }
+  await markPaymentOrderStatus(razorpayOrderId, 'paid');
+
+  const credits = parseInt(order.notes?.credits, 10) || 0;
+  const inserted = await queryOne(
+    `insert into career_planner_topups (order_id, user_id, credits_added) values (:orderId, :userId, :credits)
+     on conflict (order_id) do nothing
+     returning order_id`,
+    { orderId: razorpayOrderId, userId, credits }
+  );
+  if (inserted) {
+    await query(
+      'update career_planner_credits set credits = credits + :credits, updated_at = now() where user_id = :userId',
+      { credits, userId }
+    );
+  }
+  return json(200, { ok: true, creditsAdded: credits });
+}
+
+// Play Billing equivalent of createCareerPlannerCreditsOrder, and the one
+// flow Play genuinely changes for the user: Razorpay could charge whatever
+// number they typed into the credits box, Play can only sell products
+// defined up front. The free-text amount therefore becomes a choice from
+// CREDIT_PACK_RUPEES, priced at the same CREDITS_PER_RUPEE rate as before.
+async function createCareerPlannerCreditsPlayOrder(userId, body) {
+  if (await isAdmin(userId)) return json(400, { error: 'Career Planner is unlimited for moderators' });
+
+  const rupees = Number(body?.rupees);
+  if (!CREDIT_PACK_RUPEES.includes(rupees)) {
+    return json(400, { error: 'Choose one of the available credit packs' });
+  }
+
+  const credits = Math.round(rupees * CREDITS_PER_RUPEE);
+  return await startPlayOrder({
+    userId,
+    category: 'career_credits',
+    referenceId: null,
+    productId: `credits_${rupees}`,
+    rupees,
+    title: `${credits} Career Planner credits`,
+    description: `Adds ${credits} credits to your Vishwasampada Career Planner balance.`,
+  });
+}
+
+// Unlike the other three this grants a quantity rather than an unlock, so
+// getting the amount from the client would be a way to mint free credits.
+// completePlayPurchase passes the price it read back from play_products,
+// and the credits are derived from that — never from the request body.
+async function verifyCareerPlannerCreditsPlayPurchase(userId, body) {
+  const rupees = Number(body?.rupees);
+  if (!CREDIT_PACK_RUPEES.includes(rupees)) {
+    return json(400, { error: 'Choose one of the available credit packs' });
+  }
+
+  let creditsAdded = 0;
+  const result = await completePlayPurchase({
+    userId,
+    category: 'career_credits',
+    referenceId: null,
+    // A mismatch between the pack claimed here and the one actually bought
+    // fails the productId check inside completePlayPurchase, so a ₹50 token
+    // can't be redeemed against the ₹500 pack.
+    productId: `credits_${rupees}`,
+    purchaseToken: body?.purchaseToken,
+    grant: async (paidRupees) => {
+      creditsAdded = Math.round(paidRupees * CREDITS_PER_RUPEE);
+      await query(
+        `insert into career_planner_topups (order_id, user_id, credits_added)
+         values (:orderId, :userId, :credits)
+         on conflict (order_id) do nothing`,
+        { orderId: body.purchaseToken, userId, credits: creditsAdded }
+      );
+      await query(
+        'update career_planner_credits set credits = credits + :credits, updated_at = now() where user_id = :userId',
+        { credits: creditsAdded, userId }
+      );
+    },
+  });
+
+  // A replayed token grants nothing a second time (`grant` never runs), so
+  // report what the balance actually gained — zero — rather than the
+  // pack's face value, which is what AddCreditsDialog shows the user.
+  if (result.statusCode !== 200) return result;
+  return json(200, { ok: true, creditsAdded });
+}
+
+async function postCareerPlannerGift(modUserId, body) {
+  if (!(await isAdmin(modUserId))) return json(403, { error: 'Forbidden' });
+  const targetUserId = String(body.userId || '').trim();
+  const credits = Number(body.credits);
+  if (!targetUserId || !Number.isInteger(credits) || credits <= 0) {
+    return json(400, { error: 'A user and a positive number of credits are required' });
+  }
+  const target = await queryOne('select 1 from users where id = :id', { id: targetUserId });
+  if (!target) return json(404, { error: 'User not found' });
+
+  await query(
+    'insert into career_planner_gifts (user_id, granted_by, credits) values (:userId, :grantedBy, :credits)',
+    { userId: targetUserId, grantedBy: modUserId, credits }
+  );
+  return json(200, { ok: true });
+}
+
+async function getPendingCareerPlannerGift(userId) {
+  const row = await queryOne(
+    'select id, credits, created_at from career_planner_gifts where user_id = :userId and claimed = false order by created_at asc limit 1',
+    { userId }
+  );
+  return json(200, { gift: row || null });
+}
+
+async function claimCareerPlannerGift(userId, giftId) {
+  const gift = await queryOne(
+    'select id, credits from career_planner_gifts where id = :id and user_id = :userId and claimed = false',
+    { id: giftId, userId }
+  );
+  if (!gift) return json(404, { error: 'Gift not found' });
+
+  await query('update career_planner_gifts set claimed = true where id = :id', { id: giftId });
+  await getCareerPlannerCreditsRow(userId);
+  await query(
+    'update career_planner_credits set credits = credits + :credits, updated_at = now() where user_id = :userId',
+    { credits: gift.credits, userId }
+  );
+  return json(200, { ok: true, credits: gift.credits });
+}
+
+// Mod gifts a specific book or video to a specific user — GiftUsersDialog's
+// Book/Video flow. Two shapes, picked by body.free:
+//  - free: grants access right now, the same book_access/video_access/
+//    book_downloads row a real purchase would leave, so there's nothing
+//    left to claim and no content_gifts row either.
+//  - discount: stores a one-off override_price in content_gifts, picked up
+//    by listBooks/listVideos (to show the old price struck through) and by
+//    createBookOrder/createBookDownloadOrder/createVideoOrder the next time
+//    this user starts a Razorpay order for it — see getActiveGiftPrice.
+// accessKind 'download' only ever applies to a book that already has a
+// download_price set — gifting download access to a book not offered for
+// download at all wouldn't mean anything.
+async function postContentGift(modUserId, body) {
+  if (!(await isAdmin(modUserId))) return json(403, { error: 'Forbidden' });
+
+  const contentType = String(body.contentType || '').trim();
+  const contentId = String(body.contentId || '').trim();
+  const targetUserId = String(body.userId || '').trim();
+  const accessKind = String(body.accessKind || 'read').trim();
+  const free = !!body.free;
+
+  if (!['book', 'video'].includes(contentType)) return json(400, { error: 'Invalid content type' });
+  if (!['read', 'download'].includes(accessKind)) return json(400, { error: 'Invalid access kind' });
+  if (accessKind === 'download' && contentType !== 'book') return json(400, { error: 'Only books can be gifted a download' });
+  if (!contentId || !targetUserId) return json(400, { error: 'A user and content are required' });
+
+  const target = await queryOne('select 1 from users where id = :id', { id: targetUserId });
+  if (!target) return json(404, { error: 'User not found' });
+
+  // videos has no download_price column at all (only books does) — queried
+  // separately rather than with one shared "select price, download_price
+  // from ${table}" so this doesn't break trying to select a column videos
+  // doesn't have.
+  const content =
+    contentType === 'book'
+      ? await queryOne('select is_free, price, download_price from books where id = :id', { id: contentId })
+      : await queryOne('select is_free, price from videos where id = :id', { id: contentId });
+  if (!content) return json(404, { error: `${contentType === 'book' ? 'Book' : 'Video'} not found` });
+
+  const originalPrice = accessKind === 'download' ? content.download_price : content.price;
+  if (accessKind === 'download' && originalPrice == null) {
+    return json(400, { error: 'This book is not offered for download' });
+  }
+  // A discount only means something against a real price — reading/
+  // watching is already free, so a discount gift on 'read' access for
+  // free content would never actually apply to anything (createBookOrder/
+  // createVideoOrder refuse to even start an order for a free item).
+  if (!free && accessKind === 'read' && content.is_free) {
+    return json(400, { error: `This ${contentType} is already free` });
+  }
+
+  if (free) {
+    if (accessKind === 'download') {
+      await query(
+        'insert into book_downloads (book_id, user_id) values (:contentId, :userId) on conflict (book_id, user_id) do nothing',
+        { contentId, userId: targetUserId }
+      );
+    } else {
+      const accessTable = contentType === 'book' ? 'book_access' : 'video_access';
+      const idColumn = contentType === 'book' ? 'book_id' : 'video_id';
+      await query(
+        `insert into ${accessTable} (${idColumn}, user_id, kind) values (:contentId, :userId, 'purchase')
+         on conflict (${idColumn}, user_id) do nothing`,
+        { contentId, userId: targetUserId }
+      );
+    }
+    await clearContentGift(contentType, contentId, accessKind, targetUserId);
+    return json(200, { ok: true });
+  }
+
+  const overridePrice = Number(body.price);
+  if (!Number.isFinite(overridePrice) || overridePrice <= 0) {
+    return json(400, { error: 'Enter a valid discounted price' });
+  }
+  if (originalPrice != null && overridePrice >= Number(originalPrice)) {
+    return json(400, { error: 'The discounted price must be lower than the current price' });
+  }
+
+  await query(
+    `insert into content_gifts (content_type, content_id, access_kind, user_id, granted_by, override_price)
+     values (:contentType, :contentId, :accessKind, :userId, :grantedBy, :overridePrice)
+     on conflict (content_type, content_id, access_kind, user_id)
+     do update set override_price = excluded.override_price, granted_by = excluded.granted_by, created_at = now()`,
+    { contentType, contentId, accessKind, userId: targetUserId, grantedBy: modUserId, overridePrice }
+  );
+  return json(200, { ok: true });
+}
+
+// Google's Gemini API has no endpoint reporting remaining quota, so
+// "approxRemaining" is only as good as the dailyQuota a mod typed in —
+// usedToday/usedTotal are the one real number we can report, counted
+// straight from our own generation log.
+async function getGeminiQuota(userId) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+
+  const settings = await queryOne('select daily_quota from gemini_quota_settings where id = true');
+  const dailyQuota = settings?.daily_quota ?? 0;
+
+  const usedToday = await queryOne(
+    `select count(*)::int as count from career_planner_generations where created_at >= date_trunc('day', now())`
+  );
+  const usedTotal = await queryOne('select count(*)::int as count from career_planner_generations');
+
+  return json(200, {
+    dailyQuota,
+    usedToday: usedToday.count,
+    usedTotal: usedTotal.count,
+    approxRemainingToday: Math.max(0, dailyQuota - usedToday.count),
+  });
+}
+
+async function updateGeminiQuota(userId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const dailyQuota = Number(body.dailyQuota);
+  if (!Number.isInteger(dailyQuota) || dailyQuota < 0) {
+    return json(400, { error: 'Daily quota must be a non-negative whole number' });
+  }
+  await query(
+    `insert into gemini_quota_settings (id, daily_quota, updated_by) values (true, :dailyQuota, :userId)
+     on conflict (id) do update set daily_quota = :dailyQuota, updated_by = :userId, updated_at = now()`,
+    { dailyQuota, userId }
+  );
+  return json(200, { ok: true });
+}
+
+// Settings > AWS (mod-only). Each real Cost Explorer call costs $0.01 and
+// its data only refreshes ~once/24h on AWS's side anyway, so this is
+// cached (aws_usage_cache, a singleton row) rather than hit on every open
+// — refetched only once the cache goes stale, is missing, or rolls into a
+// new month. "Money left" is this account's actual spend against a
+// mod-typed monthly_budget_usd (aws_budget_settings), NOT a real AWS
+// credit balance — the Cost Explorer API has no simple way to read a
+// promotional-credit balance for this account type.
+const USAGE_CACHE_MAX_AGE_MS = 60 * 60 * 1000;
+
+function currentMonthKey() {
+  const now = new Date();
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+// Best-effort — a billing screen shouldn't go blank just because a free
+// third-party rate API hiccuped, so callers fall back to the last known
+// rate (or a fixed approximate one) when this returns null.
+async function fetchLiveUsdInrRate() {
+  try {
+    const res = await fetch('https://open.er-api.com/v6/latest/USD');
+    const data = await res.json();
+    const rate = data?.rates?.INR;
+    return typeof rate === 'number' && rate > 0 ? rate : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchLiveMonthToDateSpend() {
+  const now = new Date();
+  const start = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`;
+  const end = now.toISOString().slice(0, 10);
+  // Cost Explorer requires Start < End, which fails on the 1st of the
+  // month (both equal today) — nothing has been spent yet this month in
+  // that case anyway, so just report 0 instead of calling it.
+  if (start === end) return 0;
+  const result = await costExplorer.send(new GetCostAndUsageCommand({
+    TimePeriod: { Start: start, End: end },
+    Granularity: 'MONTHLY',
+    Metrics: ['UnblendedCost'],
+  }));
+  const amount = result.ResultsByTime?.[0]?.Total?.UnblendedCost?.Amount;
+  return amount ? Math.max(0, Number(amount)) : 0;
+}
+
+async function getAwsUsage(userId) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+
+  const month = currentMonthKey();
+  const cached = await queryOne(
+    'select month, spend_usd, fx_rate, fetched_at from aws_usage_cache where id = true'
+  );
+  const cacheIsFresh =
+    !!cached &&
+    cached.month === month &&
+    Date.now() - new Date(cached.fetched_at).getTime() < USAGE_CACHE_MAX_AGE_MS;
+
+  let spendUsd;
+  let fxRate;
+  let fetchedAt;
+
+  if (cacheIsFresh) {
+    spendUsd = Number(cached.spend_usd);
+    fxRate = Number(cached.fx_rate);
+    fetchedAt = cached.fetched_at;
+  } else {
+    const [liveSpend, liveRate] = await Promise.all([fetchLiveMonthToDateSpend(), fetchLiveUsdInrRate()]);
+    spendUsd = liveSpend;
+    fxRate = liveRate ?? (cached ? Number(cached.fx_rate) : 83);
+    fetchedAt = new Date().toISOString();
+    await query(
+      `insert into aws_usage_cache (id, month, spend_usd, fx_rate, fetched_at)
+       values (true, :month, :spendUsd, :fxRate, now())
+       on conflict (id) do update set month = :month, spend_usd = :spendUsd, fx_rate = :fxRate, fetched_at = now()`,
+      { month, spendUsd, fxRate }
+    );
+  }
+
+  const budgetRow = await queryOne('select monthly_budget_usd from aws_budget_settings where id = true');
+  const budgetUsd = budgetRow ? Number(budgetRow.monthly_budget_usd) : 0;
+  const remainingUsd = budgetUsd - spendUsd;
+
+  return json(200, {
+    spendUsd,
+    spendInr: spendUsd * fxRate,
+    fxRate,
+    budgetUsd,
+    remainingUsd,
+    remainingInr: remainingUsd * fxRate,
+    fetchedAt,
+    cached: cacheIsFresh,
+  });
+}
+
+async function updateAwsBudget(userId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const monthlyBudgetUsd = Number(body.monthlyBudgetUsd);
+  if (!Number.isFinite(monthlyBudgetUsd) || monthlyBudgetUsd < 0) {
+    return json(400, { error: 'Monthly budget must be a non-negative number' });
+  }
+  await query(
+    `insert into aws_budget_settings (id, monthly_budget_usd, updated_by) values (true, :monthlyBudgetUsd, :userId)
+     on conflict (id) do update set monthly_budget_usd = :monthlyBudgetUsd, updated_by = :userId, updated_at = now()`,
+    { monthlyBudgetUsd, userId }
+  );
+  return json(200, { ok: true });
+}
+
+// ---- revenue dashboard --------------------------------------------------
+
+const REVENUE_CATEGORIES = [
+  { key: 'book_purchase', label: 'Book Purchases' },
+  { key: 'book_download', label: 'Book Downloads' },
+  { key: 'video_purchase', label: 'Video Purchases' },
+  { key: 'career_credits', label: 'Career Planner Credits' },
+  { key: 'donation', label: 'Donations' },
+];
+
+// Paid totals come from the authoritative access/topup tables (the only
+// ones covering full history), but prefer the exact amount actually paid
+// from payment_orders (matched by razorpay_order_id for credits, or by
+// user+content+category for books/videos, where the "already owns it"
+// check elsewhere guarantees at most one paid order per key) when one
+// exists. Falls back to the content's *current* price for anything
+// purchased before payment_orders started recording — the best estimate
+// available for that older data.
+async function getPaidTotalsFor(category) {
+  switch (category) {
+    case 'book_purchase': {
+      const row = await queryOne(
+        `select count(*)::int as cnt, coalesce(sum(coalesce(po.amount, b.price)), 0)::numeric as total
+         from book_access ba
+         join books b on b.id = ba.book_id
+         left join payment_orders po on po.category = 'book_purchase' and po.reference_id = ba.book_id
+           and po.user_id = ba.user_id and po.status = 'paid'
+         where ba.kind = 'purchase'`
+      );
+      return { count: row.cnt, total: Number(row.total) };
+    }
+    case 'book_download': {
+      const row = await queryOne(
+        `select count(*)::int as cnt, coalesce(sum(coalesce(po.amount, b.download_price)), 0)::numeric as total
+         from book_downloads bd
+         join books b on b.id = bd.book_id
+         left join payment_orders po on po.category = 'book_download' and po.reference_id = bd.book_id
+           and po.user_id = bd.user_id and po.status = 'paid'`
+      );
+      return { count: row.cnt, total: Number(row.total) };
+    }
+    case 'video_purchase': {
+      const row = await queryOne(
+        `select count(*)::int as cnt, coalesce(sum(coalesce(po.amount, v.price)), 0)::numeric as total
+         from video_access va
+         join videos v on v.id = va.video_id
+         left join payment_orders po on po.category = 'video_purchase' and po.reference_id = va.video_id
+           and po.user_id = va.user_id and po.status = 'paid'
+         where va.kind = 'purchase'`
+      );
+      return { count: row.cnt, total: Number(row.total) };
+    }
+    case 'career_credits': {
+      const row = await queryOne(
+        `select count(*)::int as cnt,
+                coalesce(sum(coalesce(po.amount, t.credits_added / :creditsPerRupee)), 0)::numeric as total
+         from career_planner_topups t
+         left join payment_orders po
+         -- career_planner_topups.order_id holds whichever identifier
+         -- paid for the top-up: a Razorpay order id from the web, or a
+         -- Play purchase token from the Android app.
+         on coalesce(po.razorpay_order_id, po.play_purchase_token) = t.order_id and po.status = 'paid'`,
+        { creditsPerRupee: CREDITS_PER_RUPEE }
+      );
+      return { count: row.cnt, total: Number(row.total) };
+    }
+    case 'donation': {
+      // The only category whose own table records what was actually
+      // given, so there is nothing to fall back to a current price for.
+      const row = await queryOne(
+        `select count(*)::int as cnt, coalesce(sum(amount), 0)::numeric as total
+         from donations where status = 'paid'`
+      );
+      return { count: row.cnt, total: Number(row.total) };
+    }
+    default:
+      return { count: 0, total: 0 };
+  }
+}
+
+async function getRevenueSummary(userId) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+
+  const { rows: pendingFailedRows } = await query(
+    `select category, status, count(*)::int as cnt, coalesce(sum(amount), 0)::numeric as total
+     from payment_orders
+     where status in ('pending', 'failed')
+     group by category, status`
+  );
+
+  const categories = [];
+  let grandTotalPaid = 0;
+  for (const { key, label } of REVENUE_CATEGORIES) {
+    const paid = await getPaidTotalsFor(key);
+    grandTotalPaid += paid.total;
+    const pendingRow = pendingFailedRows.find((r) => r.category === key && r.status === 'pending');
+    const failedRow = pendingFailedRows.find((r) => r.category === key && r.status === 'failed');
+    categories.push({
+      key,
+      label,
+      paidTotal: paid.total,
+      paidCount: paid.count,
+      pendingTotal: pendingRow ? Number(pendingRow.total) : 0,
+      pendingCount: pendingRow ? pendingRow.cnt : 0,
+      failedTotal: failedRow ? Number(failedRow.total) : 0,
+      failedCount: failedRow ? failedRow.cnt : 0,
+    });
+  }
+
+  return json(200, { categories, grandTotalPaid });
+}
+
+async function getRevenueDetail(userId, category) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  if (!REVENUE_CATEGORIES.some((c) => c.key === category)) {
+    return json(400, { error: 'Unknown category' });
+  }
+
+  let rows;
+  if (category === 'book_purchase') {
+    ({ rows } = await query(
+      `select b.title as item_title, p.full_name as buyer_name,
+              coalesce(po.amount, b.price) as amount, ba.created_at as purchased_at
+       from book_access ba
+       join books b on b.id = ba.book_id
+       join profiles p on p.id = ba.user_id
+       left join payment_orders po on po.category = 'book_purchase' and po.reference_id = ba.book_id
+         and po.user_id = ba.user_id and po.status = 'paid'
+       where ba.kind = 'purchase'
+       order by ba.created_at desc`
+    ));
+  } else if (category === 'book_download') {
+    ({ rows } = await query(
+      `select b.title as item_title, p.full_name as buyer_name,
+              coalesce(po.amount, b.download_price) as amount, bd.created_at as purchased_at
+       from book_downloads bd
+       join books b on b.id = bd.book_id
+       join profiles p on p.id = bd.user_id
+       left join payment_orders po on po.category = 'book_download' and po.reference_id = bd.book_id
+         and po.user_id = bd.user_id and po.status = 'paid'
+       order by bd.created_at desc`
+    ));
+  } else if (category === 'video_purchase') {
+    ({ rows } = await query(
+      `select v.title as item_title, p.full_name as buyer_name,
+              coalesce(po.amount, v.price) as amount, va.created_at as purchased_at
+       from video_access va
+       join videos v on v.id = va.video_id
+       join profiles p on p.id = va.user_id
+       left join payment_orders po on po.category = 'video_purchase' and po.reference_id = va.video_id
+         and po.user_id = va.user_id and po.status = 'paid'
+       where va.kind = 'purchase'
+       order by va.created_at desc`
+    ));
+  } else if (category === 'career_credits') {
+    ({ rows } = await query(
+      `select ('Credits top-up (' || t.credits_added || ' credits)') as item_title,
+              p.full_name as buyer_name,
+              coalesce(po.amount, round(t.credits_added / :creditsPerRupee, 2)) as amount,
+              t.created_at as purchased_at
+       from career_planner_topups t
+       join profiles p on p.id = t.user_id
+       left join payment_orders po
+         -- career_planner_topups.order_id holds whichever identifier
+         -- paid for the top-up: a Razorpay order id from the web, or a
+         -- Play purchase token from the Android app.
+         on coalesce(po.razorpay_order_id, po.play_purchase_token) = t.order_id and po.status = 'paid'
+       order by t.created_at desc`,
+      { creditsPerRupee: CREDITS_PER_RUPEE }
+    ));
+  } else if (category === 'donation') {
+    // Here — unlike the public /donations list — the amount is shown:
+    // this response is already behind isAdmin, and a revenue screen that
+    // couldn't itemise its largest line would be useless.
+    ({ rows } = await query(
+      `select 'Donation' as item_title, d.donor_name as buyer_name,
+              d.amount as amount, d.created_at as purchased_at
+       from donations d
+       where d.status = 'paid'
+       order by d.created_at desc`
+    ));
+  }
+
+  return json(200, { items: rows });
+}
+
+// ---- shop: products / addresses / orders -------------------------------
+// New physical-merchandise domain (separate from books/videos/services,
+// which are all digital) backing the website's cart + checkout. Mirrors
+// the books/gallery upload shape — a mod presigns a cover upload straight
+// to S3 under BOOKS_BUCKET, then calls createProduct with the resulting
+// key. Delivery addresses are saved per-user (addresses) and an order
+// (shop_orders + shop_order_items) snapshots title/price at purchase time
+// so a later price or title edit never changes a past order's total.
+
+async function listProducts(userId) {
+  const freeForMod = await isAdmin(userId);
+  const { rows } = await query(
+    `select id, title, description, price, stock, cover_key, category, is_active, created_at
+     from products
+     where is_active = true
+     order by position asc, created_at desc
+     limit 500`
+  );
+  const products = await Promise.all(rows.map(async (r) => ({
+    id: r.id,
+    title: r.title,
+    description: r.description,
+    price: Number(r.price),
+    checkoutPrice: freeForMod ? 0 : Number(r.price),
+    stock: Number(r.stock),
+    inStock: Number(r.stock) > 0,
+    category: r.category,
+    coverUrl: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: r.cover_key }), { expiresIn: 3600 }),
+    createdAt: r.created_at,
+  })));
+  return json(200, { products });
+}
+
+async function presignProductUpload(userId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  if (!BOOKS_BUCKET) throw new Error('BOOKS_BUCKET is not configured');
+
+  const contentType = body.mimeType || 'image/jpeg';
+  const ext = contentType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'jpg';
+  const key = `shop-covers/${userId}-${Date.now()}.${ext}`;
+  const uploadUrl = await getSignedUrl(
+    s3,
+    new PutObjectCommand({ Bucket: BOOKS_BUCKET, Key: key, ContentType: contentType }),
+    { expiresIn: 300 }
+  );
+  return json(200, { key, uploadUrl });
+}
+
+async function createProduct(userId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+
+  const title = String(body.title || '').trim();
+  const description = String(body.description || '').trim();
+  const category = String(body.category || '').trim() || 'Uncategorized';
+  const price = Number(body.price);
+  const stock = Number.isFinite(Number(body.stock)) ? Math.max(0, Math.trunc(Number(body.stock))) : 0;
+  const coverKey = String(body.coverKey || '').trim();
+
+  if (!title) return json(400, { error: 'Title is required' });
+  if (!Number.isFinite(price) || price <= 0) return json(400, { error: 'Enter a valid price' });
+  if (!coverKey) return json(400, { error: 'A cover image is required' });
+
+  const { min } = await queryOne('select coalesce(min(position), 0) as min from products');
+  const row = await queryOne(
+    `insert into products (title, description, category, price, stock, cover_key, created_by, position)
+     values (:title, :description, :category, :price, :stock, :coverKey, :userId, :position)
+     returning id, created_at`,
+    { title, description, category, price, stock, coverKey, userId, position: min - 1 }
+  );
+  return json(201, { id: row.id, createdAt: row.created_at });
+}
+
+async function updateProduct(userId, id, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+
+  const sets = [];
+  const params = { id };
+  const map = {
+    title: 'title', description: 'description', category: 'category',
+    price: 'price', stock: 'stock', coverKey: 'cover_key', isActive: 'is_active',
+  };
+  for (const [key, column] of Object.entries(map)) {
+    if (key in body) {
+      sets.push(`${column} = :${key}`);
+      params[key] = body[key];
+    }
+  }
+  if (sets.length === 0) return json(400, { error: 'Nothing to update' });
+
+  await query(`update products set ${sets.join(', ')} where id = :id`, params);
+  return json(200, { ok: true });
+}
+
+async function deleteProduct(userId, id) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  await query('delete from products where id = :id', { id });
+  return json(200, { ok: true });
+}
+
+async function listMyAddresses(userId) {
+  const { rows } = await query(
+    `select id, full_name, phone, line1, line2, city, state, postal_code, country, is_default
+     from addresses where user_id = :userId order by is_default desc, created_at desc`,
+    { userId }
+  );
+  return json(200, { addresses: rows });
+}
+
+function parseAddressFields(body) {
+  const fullName = String(body.fullName || '').trim();
+  const phone = String(body.phone || '').trim();
+  const line1 = String(body.line1 || '').trim();
+  const line2 = String(body.line2 || '').trim();
+  const city = String(body.city || '').trim();
+  const state = String(body.state || '').trim();
+  const postalCode = String(body.postalCode || '').trim();
+  const country = String(body.country || 'India').trim();
+  if (!fullName || !phone || !line1 || !city || !state || !postalCode) {
+    return { error: json(400, { error: 'Name, phone, address line 1, city, state and postal code are required' }) };
+  }
+  return { fields: { fullName, phone, line1, line2: line2 || null, city, state, postalCode, country } };
+}
+
+async function createAddress(userId, body) {
+  const { fields, error } = parseAddressFields(body);
+  if (error) return error;
+
+  if (body.isDefault) {
+    await query('update addresses set is_default = false where user_id = :userId', { userId });
+  }
+  const row = await queryOne(
+    `insert into addresses (user_id, full_name, phone, line1, line2, city, state, postal_code, country, is_default)
+     values (:userId, :fullName, :phone, :line1, :line2, :city, :state, :postalCode, :country, :isDefault)
+     returning id`,
+    { userId, ...fields, isDefault: !!body.isDefault }
+  );
+  return json(201, { id: row.id });
+}
+
+async function updateAddress(userId, id, body) {
+  const owner = await queryOne('select user_id from addresses where id = :id', { id });
+  if (!owner || owner.user_id !== userId) return json(404, { error: 'Address not found' });
+
+  const { fields, error } = parseAddressFields(body);
+  if (error) return error;
+
+  if (body.isDefault) {
+    await query('update addresses set is_default = false where user_id = :userId', { userId });
+  }
+  await query(
+    `update addresses set full_name = :fullName, phone = :phone, line1 = :line1, line2 = :line2,
+            city = :city, state = :state, postal_code = :postalCode, country = :country,
+            is_default = :isDefault
+     where id = :id`,
+    { id, ...fields, isDefault: !!body.isDefault }
+  );
+  return json(200, { ok: true });
+}
+
+async function deleteAddress(userId, id) {
+  await query('delete from addresses where id = :id and user_id = :userId', { id, userId });
+  return json(200, { ok: true });
+}
+
+// Snapshots each item's title/unit price at order time (so a later catalog
+// edit never changes a past order), and decrements stock with an atomic
+// `where stock >= :quantity` guard per item so two concurrent checkouts
+// can't both oversell the last unit. The RDS Data API has no cross-
+// statement transaction here (unlike every other purchase flow in this
+// file, which only ever does one insert-once row), so a mid-order stock
+// failure best-effort restores whatever earlier items in the same order
+// already had stock deducted, rather than leaving a partially-decremented
+// catalog behind.
+async function placeOrder(userId, body) {
+  const addressId = String(body.addressId || '');
+  const items = Array.isArray(body.items) ? body.items : [];
+  if (!addressId) return json(400, { error: 'addressId is required' });
+  if (items.length === 0) return json(400, { error: 'Cart is empty' });
+
+  const address = await queryOne('select id from addresses where id = :id and user_id = :userId', { id: addressId, userId });
+  if (!address) return json(400, { error: 'Delivery address not found' });
+
+  const freeForMod = await isAdmin(userId);
+  const decremented = [];
+  let orderItems = [];
+  try {
+    for (const item of items) {
+      const quantity = Math.trunc(Number(item.quantity));
+      if (!item.productId || !Number.isFinite(quantity) || quantity <= 0) {
+        return json(400, { error: 'Each item needs a productId and a positive quantity' });
+      }
+      const product = await queryOne('select id, title, price, is_active from products where id = :id', { id: item.productId });
+      if (!product || !product.is_active) return json(400, { error: 'A product in your cart is no longer available' });
+
+      const { numberOfRecordsUpdated } = await query(
+        'update products set stock = stock - :quantity where id = :id and stock >= :quantity',
+        { id: product.id, quantity }
+      );
+      if (numberOfRecordsUpdated === 0) {
+        return json(409, { error: `Not enough stock left for "${product.title}"` });
+      }
+      decremented.push({ id: product.id, quantity });
+      orderItems.push({ productId: product.id, title: product.title, unitPrice: freeForMod ? 0 : Number(product.price), quantity });
+    }
+
+    const totalAmount = orderItems.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+    const order = await queryOne(
+      `insert into shop_orders (user_id, address_id, total_amount) values (:userId, :addressId, :totalAmount)
+       returning id, created_at`,
+      { userId, addressId, totalAmount }
+    );
+    await Promise.all(
+      orderItems.map((i) => query(
+        `insert into shop_order_items (order_id, product_id, title, unit_price, quantity)
+         values (:orderId, :productId, :title, :unitPrice, :quantity)`,
+        { orderId: order.id, ...i }
+      ))
+    );
+    return json(201, { id: order.id, totalAmount, createdAt: order.created_at });
+  } catch (err) {
+    await Promise.all(
+      decremented.map((d) => query('update products set stock = stock + :quantity where id = :id', d))
+    );
+    throw err;
+  }
+}
+
+async function listMyOrders(userId) {
+  const { rows: orders } = await query(
+    `select o.id, o.status, o.total_amount, o.created_at,
+            a.full_name, a.phone, a.line1, a.line2, a.city, a.state, a.postal_code, a.country
+     from shop_orders o join addresses a on a.id = o.address_id
+     where o.user_id = :userId order by o.created_at desc limit 200`,
+    { userId }
+  );
+  const { rows: items } = orders.length
+    ? await query(
+        `select order_id, title, unit_price, quantity from shop_order_items
+         where order_id in (select id from shop_orders where user_id = :userId)`,
+        { userId }
+      )
+    : { rows: [] };
+  return json(200, {
+    orders: orders.map((o) => ({
+      id: o.id,
+      status: o.status,
+      totalAmount: Number(o.total_amount),
+      createdAt: o.created_at,
+      address: {
+        fullName: o.full_name, phone: o.phone, line1: o.line1, line2: o.line2,
+        city: o.city, state: o.state, postalCode: o.postal_code, country: o.country,
+      },
+      items: items.filter((i) => i.order_id === o.id).map((i) => ({
+        title: i.title, unitPrice: Number(i.unit_price), quantity: i.quantity,
+      })),
+    })),
+  });
+}
+
+async function listAllOrdersAdmin(userId) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const { rows } = await query(
+    `select o.id, o.status, o.total_amount, o.created_at, p.full_name as buyer_name
+     from shop_orders o join profiles p on p.id = o.user_id
+     order by o.created_at desc limit 500`
+  );
+  return json(200, { orders: rows.map((r) => ({ id: r.id, status: r.status, totalAmount: Number(r.total_amount), createdAt: r.created_at, buyerName: r.buyer_name })) });
+}
+
+async function updateOrderStatusAdmin(userId, id, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const status = String(body.status || '');
+  if (!['placed', 'confirmed', 'shipped', 'delivered', 'cancelled'].includes(status)) {
+    return json(400, { error: 'Invalid status' });
+  }
+  await query('update shop_orders set status = :status, updated_at = now() where id = :id', { id, status });
+  return json(200, { ok: true });
+}
+
 // ---- router -----------------------------------------------------------
 
+// ---- Cognito custom-auth triggers ----------------------------------------
+//
+// This function is wired to the user pool's DefineAuthChallenge,
+// CreateAuthChallenge and VerifyAuthChallengeResponse triggers as well as to
+// API Gateway. One function rather than two on purpose: these triggers need
+// to read password_reset_codes, which means the database access this one
+// already has, and a second function would need its own role, its own
+// deployment and a shared secret between them purely to ask a question this
+// one can answer directly.
+//
+// They exist for one case: signing in someone who proved control of their
+// email with an OTP but gave no password — "Skip for now" in the
+// forgot-password dialog, where the point is that their password stays as
+// it was. Cognito will not issue tokens without a credential, and the only
+// credential available there is the OTP, so the OTP becomes the challenge
+// answer.
+//
+// Only AuthFlow=CUSTOM_AUTH reaches these. /auth/signin uses
+// ADMIN_USER_PASSWORD_AUTH and /auth/refresh REFRESH_TOKEN_AUTH; neither
+// passes through here, so ordinary sign-in is unaffected by their existence.
+async function handleCognitoTrigger(event) {
+  switch (event.triggerSource) {
+    case 'DefineAuthChallenge_Authentication': {
+      const session = event.request.session ?? [];
+      if (session.length === 0) {
+        event.response.challengeName = 'CUSTOM_CHALLENGE';
+        event.response.issueTokens = false;
+        event.response.failAuthentication = false;
+        return event;
+      }
+      const [first] = session;
+      // Exactly one attempt. The caller is the API Lambda handing back a
+      // code it has already checked, so a legitimate exchange never needs a
+      // retry, and allowing one would turn this into an oracle worth
+      // hammering.
+      const ok = session.length === 1
+        && first.challengeName === 'CUSTOM_CHALLENGE'
+        && first.challengeResult === true;
+      event.response.issueTokens = ok;
+      event.response.failAuthentication = !ok;
+      return event;
+    }
+
+    case 'CreateAuthChallenge_Authentication':
+      // These must be non-empty. Cognito treats a challenge carrying no
+      // parameters as malformed and fails the whole flow with a flat
+      // NotAuthorizedException ("Incorrect username or password") from
+      // AdminInitiateAuth — before VerifyAuthChallengeResponse is ever
+      // reached, which makes it look like a credential problem rather than
+      // a trigger one.
+      //
+      // Neither field carries the answer: it is the OTP, and it is checked
+      // against password_reset_codes in the verify step below. Anything put
+      // in privateChallengeParameters would only be a second copy of
+      // something the database already holds, so this says what the
+      // challenge *is*, not what would satisfy it.
+      event.response.publicChallengeParameters = { challenge: 'reset_otp' };
+      event.response.privateChallengeParameters = { challenge: 'reset_otp' };
+      event.response.challengeMetadata = 'RESET_OTP';
+      return event;
+
+    case 'VerifyAuthChallengeResponse_Authentication': {
+      event.response.answerCorrect = false;
+      // Cognito reports an unknown username rather than failing, and a
+      // challenge must never be honoured for one.
+      if (event.request.userNotFound) return event;
+
+      const email = String(event.request.userAttributes?.email || '').trim().toLowerCase();
+      const answer = String(event.request.challengeAnswer || '').trim();
+      if (!email || !answer) return event;
+
+      const row = await queryOne(
+        'select * from password_reset_codes where email = :email', { email }
+      );
+      // `verified` is the real gate: it is only ever set by
+      // /auth/forgot-password/verify, which is where attempts are counted
+      // and capped. An unverified row cannot buy a session here no matter
+      // what answer is supplied.
+      if (!row || !row.verified) return event;
+      if (row.attempts >= MAX_OTP_ATTEMPTS) return event;
+      if (new Date(row.expires_at) < new Date()) return event;
+
+      if (row.code_hash !== hashOtp(answer)) {
+        // Counted here too, not just in /verify. Without this the trigger
+        // would be an unthrottled guessing oracle against an already
+        // verified row for the length of its TTL.
+        await query(
+          'update password_reset_codes set attempts = attempts + 1 where email = :email',
+          { email }
+        );
+        return event;
+      }
+
+      event.response.answerCorrect = true;
+      return event;
+    }
+
+    default:
+      // Not a flow this function answers for. Returning the event untouched
+      // leaves Cognito's own decision in place rather than approving
+      // anything by accident.
+      return event;
+  }
+}
+
 export const handler = async (event) => {
+  // Cognito triggers and API Gateway requests arrive at the same function;
+  // only the former carry triggerSource, and they expect the event back
+  // rather than an HTTP response.
+  if (event.triggerSource) return await handleCognitoTrigger(event);
+
   const method = event.requestContext?.http?.method ?? 'GET';
   const path = (event.rawPath ?? '/').replace(/\/+$/, '') || '/';
   const claims = event.requestContext?.authorizer?.jwt?.claims ?? {};
@@ -1746,11 +5682,38 @@ export const handler = async (event) => {
   if (method === 'OPTIONS') return { statusCode: 200, body: '' };
 
   try {
+    // Hit by the splash screen (see IntroAnimation/App.js) to confirm the
+    // AWS database is actually reachable before letting the app in — a
+    // trivial query rather than just returning 200, since API Gateway/
+    // Lambda being up says nothing about Aurora (which auto-pauses and can
+    // take several seconds to resume on a cold request).
+    if (path === '/health' && method === 'GET') {
+      await query('select 1');
+      return json(200, { ok: true });
+    }
+
     if (path === '/privacy-policy' && method === 'GET') return html(200, getPrivacyPolicyHtml());
+    if (path === '/terms-and-conditions' && method === 'GET') return html(200, getTermsHtml());
 
     if (path === '/auth/signup' && method === 'POST') return await signUp(body);
     if (path === '/auth/signin' && method === 'POST') return await signIn(body);
     if (path === '/auth/refresh' && method === 'POST') return await refreshSession(body);
+    if (path === '/auth/forgot-password/request' && method === 'POST') return await requestPasswordReset(body);
+    if (path === '/auth/forgot-password/verify' && method === 'POST') return await verifyPasswordResetCode(body);
+    if (path === '/auth/forgot-password/reset' && method === 'POST') return await resetPasswordWithCode(body);
+    if (path === '/auth/forgot-password/session' && method === 'POST') return await sessionFromResetCode(body);
+
+    // Public like the /auth/* routes above — the sign-up form's school
+    // picker needs this before an account (let alone a session) exists.
+    // Creating/managing schools is mod-only now (see /admin/schools
+    // below), so there's no public POST here any more.
+    if (path === '/schools' && method === 'GET') return await searchSchools(qs);
+
+    // Public: the donate page shows the running total to anyone, signed
+    // in or not. `userId` is passed through only so a mod reading it
+    // also gets the donor list and the settings behind it — for everyone
+    // else it is undefined and listDonations treats them as a visitor.
+    if (path === '/donations' && method === 'GET') return await listDonations();
 
     if (!userId) return json(401, { error: 'Unauthorized' });
 
@@ -1762,44 +5725,112 @@ export const handler = async (event) => {
     if (path === '/streak' && method === 'GET') return await getStreak(userId);
     if (path === '/streak/win' && method === 'POST') return await recordWin(userId);
 
+    if (path === '/strict-mode-apps' && method === 'GET') return await getStrictModeApps(userId);
+    if (path === '/strict-mode-apps' && method === 'POST') return await addStrictModeApp(userId, body);
+    let m = path.match(/^\/strict-mode-apps\/([^/]+)$/);
+    if (m && method === 'PATCH') return await updateStrictModeApp(userId, m[1], body);
+    if (m && method === 'DELETE') return await deleteStrictModeApp(userId, m[1]);
+
+    if (path === '/strict-mode-pin' && method === 'GET') return await getStrictModePin(userId);
+    if (path === '/strict-mode-pin' && method === 'PUT') return await setStrictModePin(userId, body.pin);
+    if (path === '/strict-mode-pin/verify' && method === 'POST') return await verifyStrictModePin(userId, body.pin);
+
     if (path === '/users' && method === 'GET') return await listUsers(qs);
-    let m = path.match(/^\/users\/([^/]+)\/profile$/);
+    m = path.match(/^\/users\/([^/]+)\/profile$/);
     if (m && method === 'GET') return await getUserProfile(userId, m[1]);
 
     if (path === '/admin/users' && method === 'GET') return await listAdminUsers(userId, qs);
     m = path.match(/^\/admin\/users\/([^/]+)$/);
     if (m && method === 'PATCH') return await updateUserRole(userId, m[1], body);
     if (m && method === 'DELETE') return await deleteAdminUser(userId, m[1]);
+    m = path.match(/^\/admin\/users\/([^/]+)\/restriction$/);
+    if (m && method === 'PATCH') return await updateUserRestriction(userId, m[1], body);
 
     if (path === '/admin/tutor-requests' && method === 'GET') return await listTutorRequests(userId);
     m = path.match(/^\/admin\/tutor-requests\/([^/]+)$/);
     if (m && method === 'PATCH') return await reviewTutorRequest(userId, m[1], body);
 
+    if (path === '/admin/schools' && method === 'GET') return await listAdminSchools(userId, qs);
+    if (path === '/admin/schools' && method === 'POST') return await createSchoolAdmin(userId, body);
+    m = path.match(/^\/admin\/schools\/([^/]+)$/);
+    if (m && method === 'PATCH') return await updateSchoolAdmin(userId, m[1], body);
+    if (m && method === 'DELETE') return await deleteSchoolAdmin(userId, m[1]);
+    m = path.match(/^\/admin\/schools\/([^/]+)\/aliases$/);
+    if (m && method === 'POST') return await addSchoolAlias(userId, m[1], body);
+    m = path.match(/^\/admin\/schools\/([^/]+)\/aliases\/([^/]+)$/);
+    if (m && method === 'DELETE') return await deleteSchoolAlias(userId, m[1], m[2]);
+
     if (path === '/gallery/photos' && method === 'GET') return await listGalleryPhotos();
     if (path === '/gallery/photos' && method === 'POST') return await uploadGalleryPhoto(userId, body);
+    if (path === '/gallery/photos/reorder' && method === 'POST') return await reorderGalleryPhotos(userId, body);
     m = path.match(/^\/gallery\/photos\/([^/]+)$/);
     if (m && method === 'DELETE') return await deleteGalleryPhoto(userId, m[1]);
 
     if (path === '/books' && method === 'GET') return await listBooks(userId);
     if (path === '/books' && method === 'POST') return await uploadBook(userId, body);
+    if (path === '/books/categories' && method === 'GET') return await listBookCategories();
+    if (path === '/books/categories/rename' && method === 'POST') return await renameBookCategory(userId, body);
     if (path === '/books/presign' && method === 'POST') return await presignBookUpload(userId, body);
+    if (path === '/books/reorder' && method === 'POST') return await reorderBooks(userId, body);
+    if (path === '/books/cart-order' && method === 'POST') return await createBookCartOrder(userId, body);
+    if (path === '/books/cart-verify' && method === 'POST') return await verifyBookCartOrder(userId, body);
+    if (path === '/books/cart-orders' && method === 'GET') return await listMyBookCartOrders(userId);
+    if (path === '/redeem-codes' && method === 'POST') return await createRedeemCode(userId, body);
     m = path.match(/^\/books\/([^/]+)\/order$/);
     if (m && method === 'POST') return await createBookOrder(userId, m[1]);
     m = path.match(/^\/books\/([^/]+)\/verify$/);
     if (m && method === 'POST') return await verifyBookPurchase(userId, m[1], body);
+    // Play Billing counterparts of the two routes above, used by the
+    // Android app; the Razorpay pair stays for the web app.
+    m = path.match(/^\/books\/([^/]+)\/play-order$/);
+    if (m && method === 'POST') return await createBookPlayOrder(userId, m[1]);
+    m = path.match(/^\/books\/([^/]+)\/play-verify$/);
+    if (m && method === 'POST') return await verifyBookPlayPurchase(userId, m[1], body);
     m = path.match(/^\/books\/([^/]+)\/open$/);
-    if (m && method === 'POST') return await openBook(userId, m[1]);
+    if (m && method === 'POST') return await openBook(userId, m[1], body);
+    m = path.match(/^\/books\/([^/]+)\/download-order$/);
+    if (m && method === 'POST') return await createBookDownloadOrder(userId, m[1]);
+    m = path.match(/^\/books\/([^/]+)\/download-verify$/);
+    if (m && method === 'POST') return await verifyBookDownload(userId, m[1], body);
+    m = path.match(/^\/books\/([^/]+)\/play-download-order$/);
+    if (m && method === 'POST') return await createBookDownloadPlayOrder(userId, m[1]);
+    m = path.match(/^\/books\/([^/]+)\/play-download-verify$/);
+    if (m && method === 'POST') return await verifyBookDownloadPlayPurchase(userId, m[1], body);
+    m = path.match(/^\/books\/([^/]+)\/download$/);
+    if (m && method === 'POST') return await downloadBook(userId, m[1], body);
     m = path.match(/^\/books\/([^/]+)$/);
     if (m && method === 'PATCH') return await updateBook(userId, m[1], body);
     if (m && method === 'DELETE') return await deleteBook(userId, m[1]);
 
+    // Bundles are matched before the /books/:id catch-all above would ever
+    // see them (different prefix), and listed before the :id routes here
+    // so '/book-bundles' is never read as a bundle id.
+    if (path === '/book-bundles' && method === 'GET') return await listBundles(userId);
+    if (path === '/book-bundles' && method === 'POST') return await createBundle(userId, body);
+    m = path.match(/^\/book-bundles\/([^/]+)\/order$/);
+    if (m && method === 'POST') return await createBundleOrder(userId, m[1], 'purchase');
+    m = path.match(/^\/book-bundles\/([^/]+)\/verify$/);
+    if (m && method === 'POST') return await verifyBundleOrder(userId, m[1], 'purchase', body);
+    m = path.match(/^\/book-bundles\/([^/]+)\/download-order$/);
+    if (m && method === 'POST') return await createBundleOrder(userId, m[1], 'download');
+    m = path.match(/^\/book-bundles\/([^/]+)\/download-verify$/);
+    if (m && method === 'POST') return await verifyBundleOrder(userId, m[1], 'download', body);
+    m = path.match(/^\/book-bundles\/([^/]+)$/);
+    if (m && method === 'DELETE') return await deleteBundle(userId, m[1]);
+
     if (path === '/videos' && method === 'GET') return await listVideos(userId);
     if (path === '/videos' && method === 'POST') return await createVideo(userId, body);
+    if (path === '/videos/categories' && method === 'GET') return await listVideoCategories();
+    if (path === '/videos/categories/rename' && method === 'POST') return await renameVideoCategory(userId, body);
     if (path === '/videos/presign' && method === 'POST') return await presignVideoUpload(userId, body);
     m = path.match(/^\/videos\/([^/]+)\/order$/);
     if (m && method === 'POST') return await createVideoOrder(userId, m[1]);
     m = path.match(/^\/videos\/([^/]+)\/verify$/);
     if (m && method === 'POST') return await verifyVideoPurchase(userId, m[1], body);
+    m = path.match(/^\/videos\/([^/]+)\/play-order$/);
+    if (m && method === 'POST') return await createVideoPlayOrder(userId, m[1]);
+    m = path.match(/^\/videos\/([^/]+)\/play-verify$/);
+    if (m && method === 'POST') return await verifyVideoPlayPurchase(userId, m[1], body);
     m = path.match(/^\/videos\/([^/]+)\/open$/);
     if (m && method === 'POST') return await openVideo(userId, m[1]);
     m = path.match(/^\/videos\/([^/]+)\/clips$/);
@@ -1807,6 +5838,11 @@ export const handler = async (event) => {
     m = path.match(/^\/videos\/([^/]+)$/);
     if (m && method === 'PATCH') return await updateVideo(userId, m[1], body);
     if (m && method === 'DELETE') return await deleteVideo(userId, m[1]);
+
+    if (path === '/donations/settings' && method === 'GET') return await getDonationAdmin(userId);
+    if (path === '/donations/settings' && method === 'PATCH') return await updateDonationSettings(userId, body);
+    if (path === '/donations/order' && method === 'POST') return await createDonationOrder(userId, body);
+    if (path === '/donations/verify' && method === 'POST') return await verifyDonation(userId, body);
 
     if (path === '/services' && method === 'GET') return await listServices(userId);
     if (path === '/services' && method === 'POST') return await createService(userId, body);
@@ -1820,6 +5856,25 @@ export const handler = async (event) => {
     m = path.match(/^\/services\/([^/]+)$/);
     if (m && method === 'PATCH') return await updateService(userId, m[1], body);
     if (m && method === 'DELETE') return await deleteService(userId, m[1]);
+
+    if (path === '/shop/products' && method === 'GET') return await listProducts(userId);
+    if (path === '/shop/products' && method === 'POST') return await createProduct(userId, body);
+    if (path === '/shop/products/presign' && method === 'POST') return await presignProductUpload(userId, body);
+    m = path.match(/^\/shop\/products\/([^/]+)$/);
+    if (m && method === 'PATCH') return await updateProduct(userId, m[1], body);
+    if (m && method === 'DELETE') return await deleteProduct(userId, m[1]);
+
+    if (path === '/shop/addresses' && method === 'GET') return await listMyAddresses(userId);
+    if (path === '/shop/addresses' && method === 'POST') return await createAddress(userId, body);
+    m = path.match(/^\/shop\/addresses\/([^/]+)$/);
+    if (m && method === 'PATCH') return await updateAddress(userId, m[1], body);
+    if (m && method === 'DELETE') return await deleteAddress(userId, m[1]);
+
+    if (path === '/shop/orders' && method === 'GET') return await listMyOrders(userId);
+    if (path === '/shop/orders' && method === 'POST') return await placeOrder(userId, body);
+    if (path === '/admin/shop/orders' && method === 'GET') return await listAllOrdersAdmin(userId);
+    m = path.match(/^\/admin\/shop\/orders\/([^/]+)$/);
+    if (m && method === 'PATCH') return await updateOrderStatusAdmin(userId, m[1], body);
 
     if (path === '/notifications' && method === 'GET') return await listNotifications(userId);
     if (path === '/notifications' && method === 'POST') return await sendNotification(userId, body);
@@ -1836,18 +5891,49 @@ export const handler = async (event) => {
     if (path === '/home-banner' && method === 'DELETE') return await deleteHomeBanner(userId);
     if (path === '/admin/home-banner' && method === 'GET') return await getHomeBannerAdmin(userId);
 
+    if (path === '/quote-of-day' && method === 'GET') return await getQuoteOfDay();
+    if (path === '/director-quotes' && method === 'GET') return await listMyDirectorQuotes(userId);
+    if (path === '/director-quotes' && method === 'POST') return await createDirectorQuote(userId, body);
+    m = path.match(/^\/director-quotes\/([^/]+)$/);
+    if (m && method === 'PATCH') return await updateDirectorQuote(userId, m[1], body);
+    if (m && method === 'DELETE') return await deleteDirectorQuote(userId, m[1]);
+
     if (path === '/consult-requests' && method === 'GET') return await listConsultRequests(userId);
     if (path === '/consult-requests' && method === 'POST') return await createConsultRequest(userId, body);
     m = path.match(/^\/consult-requests\/([^/]+)\/clear$/);
     if (m && method === 'POST') return await clearConsultRequest(userId, m[1]);
 
-    if (path === '/alarm-sounds' && method === 'GET') return await listAlarmSounds();
-    if (path === '/alarm-sounds' && method === 'POST') return await createAlarmSound(userId, body);
-    if (path === '/alarm-sounds/presign' && method === 'POST') return await presignAlarmSoundUpload(userId, body);
-    m = path.match(/^\/alarm-sounds\/([^/]+)$/);
-    if (m && method === 'DELETE') return await deleteAlarmSound(userId, m[1]);
+    if (path === '/suggestions' && method === 'GET') return await listSuggestions(userId);
+    if (path === '/suggestions' && method === 'POST') return await createSuggestion(userId, body);
+    m = path.match(/^\/suggestions\/([^/]+)\/clear$/);
+    if (m && method === 'POST') return await clearSuggestion(userId, m[1]);
 
     if (path === '/account/delete' && method === 'POST') return await deleteAccount(userId, email, body.password);
+    if (path === '/account/change-password' && method === 'POST') return await changePassword(email, body);
+
+    if (path === '/career-planner/status' && method === 'GET') return await getCareerPlannerStatus(userId);
+    if (path === '/career-planner/generate' && method === 'POST') return await generateCareerPlan(userId, body);
+    if (path === '/career-planner/history' && method === 'GET') return await getCareerPlannerHistory(userId);
+    if (path === '/career-planner/credits/order' && method === 'POST') return await createCareerPlannerCreditsOrder(userId, body);
+    if (path === '/career-planner/credits/verify' && method === 'POST') return await verifyCareerPlannerCreditsPurchase(userId, body);
+    if (path === '/career-planner/credits/play-order' && method === 'POST') return await createCareerPlannerCreditsPlayOrder(userId, body);
+    if (path === '/career-planner/credits/play-verify' && method === 'POST') return await verifyCareerPlannerCreditsPlayPurchase(userId, body);
+    if (path === '/admin/play/sync' && method === 'POST') return await syncPlayCatalogAll(userId);
+    if (path === '/admin/career-planner/gifts' && method === 'POST') return await postCareerPlannerGift(userId, body);
+    if (path === '/career-planner/gifts/pending' && method === 'GET') return await getPendingCareerPlannerGift(userId);
+    m = path.match(/^\/career-planner\/gifts\/([^/]+)\/claim$/);
+    if (m && method === 'POST') return await claimCareerPlannerGift(userId, m[1]);
+    if (path === '/admin/content-gifts' && method === 'POST') return await postContentGift(userId, body);
+
+    if (path === '/admin/gemini-quota' && method === 'GET') return await getGeminiQuota(userId);
+    if (path === '/admin/gemini-quota' && method === 'PATCH') return await updateGeminiQuota(userId, body);
+
+    if (path === '/admin/aws-usage' && method === 'GET') return await getAwsUsage(userId);
+    if (path === '/admin/aws-budget' && method === 'PATCH') return await updateAwsBudget(userId, body);
+
+    if (path === '/admin/revenue' && method === 'GET') return await getRevenueSummary(userId);
+    m = path.match(/^\/admin\/revenue\/([^/]+)$/);
+    if (m && method === 'GET') return await getRevenueDetail(userId, m[1]);
 
     return json(404, { error: 'Not found' });
   } catch (err) {

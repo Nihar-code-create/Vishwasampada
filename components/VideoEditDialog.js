@@ -18,7 +18,7 @@ import GlassSurface from './GlassSurface';
 import CircularProgress from './CircularProgress';
 import { COLORS, FONTS } from '../constants/theme';
 import { BOOK_LANGUAGES } from '../constants/languages';
-import { fetchVideoClips, presignAndUploadVideoFile, updateVideo } from '../lib/videos';
+import { fetchVideoCategories, fetchVideoClips, presignAndUploadVideoFile, updateVideo } from '../lib/videos';
 
 async function pickThumbnailAsset() {
   let ImagePicker;
@@ -51,6 +51,9 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
   const [description, setDescription] = useState('');
   const [language, setLanguage] = useState('');
   const [languageOpen, setLanguageOpen] = useState(false);
+  const [category, setCategory] = useState('');
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [categories, setCategories] = useState([]);
   const [isFree, setIsFree] = useState(true);
   const [price, setPrice] = useState('');
 
@@ -66,11 +69,17 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    fetchVideoCategories().then(({ categories: list }) => setCategories(list));
+  }, []);
+
+  useEffect(() => {
     if (visible && video) {
       setTitle(video.title ?? '');
       setDescription(video.description ?? '');
       setLanguage(video.language ?? '');
       setLanguageOpen(false);
+      setCategory(video.category ?? '');
+      setCategoryOpen(false);
       setIsFree(!!video.isFree);
       setPrice(video.price != null ? String(video.price) : '');
       setCoverPreview(video.coverUrl ?? null);
@@ -156,6 +165,7 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
       title: trimmedTitle,
       description: description.trim(),
       language,
+      category: category.trim(),
       isFree,
       price: priceValue,
       coverKey: coverKey ?? undefined,
@@ -203,7 +213,7 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
                 placeholderTextColor="rgba(0,0,0,0.4)"
                 value={title}
                 onChangeText={setTitle}
-                onFocus={() => setLanguageOpen(false)}
+                onFocus={() => { setLanguageOpen(false); setCategoryOpen(false); }}
               />
 
               <TextInput
@@ -213,7 +223,7 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
                 multiline
                 value={description}
                 onChangeText={setDescription}
-                onFocus={() => setLanguageOpen(false)}
+                onFocus={() => { setLanguageOpen(false); setCategoryOpen(false); }}
               />
 
               <View style={styles.languageField}>
@@ -240,6 +250,43 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
                           <Text style={styles.suggestionText}>{lang}</Text>
                         </Pressable>
                       ))}
+                    </ScrollView>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.languageField}>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Category (e.g. Educational, Motivational, Story)"
+                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  value={category}
+                  onChangeText={(text) => {
+                    setCategory(text);
+                    setCategoryOpen(true);
+                  }}
+                  onFocus={() => {
+                    setLanguageOpen(false);
+                    setCategoryOpen(true);
+                  }}
+                />
+                {categoryOpen && categories.length > 0 && (
+                  <View style={styles.suggestions}>
+                    <ScrollView style={styles.languageList} keyboardShouldPersistTaps="handled">
+                      {categories
+                        .filter((c) => c.toLowerCase().includes(category.trim().toLowerCase()))
+                        .map((c) => (
+                          <Pressable
+                            key={c}
+                            style={styles.suggestionRow}
+                            onPress={() => {
+                              setCategory(c);
+                              setCategoryOpen(false);
+                            }}
+                          >
+                            <Text style={styles.suggestionText}>{c}</Text>
+                          </Pressable>
+                        ))}
                     </ScrollView>
                   </View>
                 )}
@@ -274,7 +321,7 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
                   keyboardType="decimal-pad"
                   value={price}
                   onChangeText={setPrice}
-                  onFocus={() => setLanguageOpen(false)}
+                  onFocus={() => { setLanguageOpen(false); setCategoryOpen(false); }}
                 />
               )}
 
