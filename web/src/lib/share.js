@@ -25,6 +25,15 @@ export function buildVideoShareUrl(videoId) {
   return `${SITE_BASE_URL}/videos/${videoId}`;
 }
 
+// A bundle has no page of its own — its dialog opens over the books grid
+// — so the shareable /bundles/:id form is a thin entry point that bounces
+// to /books?bundle=:id (see BundleShareRedirect in src/App.jsx). The
+// pretty path is what gets shared; the query string is an implementation
+// detail of the grid, and not something to paste into a WhatsApp message.
+export function buildBundleShareUrl(bundleId) {
+  return `${SITE_BASE_URL}/bundles/${bundleId}`;
+}
+
 // Last resort for a browser with no async Clipboard API (or one that
 // refuses it outside a secure context — plain http on a LAN IP, say).
 function copyViaTextarea(text) {

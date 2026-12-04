@@ -69,7 +69,14 @@ const MIN_TOPUP_CREDITS = 25;
 const CAREER_PLANNER_MODEL_COSTS = { vs_basic: 100, vs_pro: 500, vs_max: 1000 };
 const CAREER_PLANNER_SIGNUP_CREDITS = 250;
 
-const ASSIGNABLE_ROLES = ['member', 'mod', 'teacher', 'student', 'cap_tutor', 'team_member'];
+// Stands in for the caller in the per-user joins of the public content
+// lists below when nobody is signed in. A real uuid rather than null so
+// the Data API still sends a UUID-typed parameter (an untyped NULL makes
+// Postgres refuse to infer the type); it matches no row, so every
+// has_access/gift column comes back false — exactly right for a visitor.
+const ANON_USER_ID = '00000000-0000-0000-0000-000000000000';
+
+const ASSIGNABLE_ROLES = ['member', 'mod', 'teacher', 'student', 'cap_tutor', 'team_member', 'special'];
 const OCCUPATIONS = ['teacher', 'student', 'school_staff', 'cap_tutor', 'school_director', 'other'];
 
 function json(status, body) {
@@ -139,6 +146,22 @@ function daysBetween(fromISODate, toISODate) {
 async function isAdmin(userId) {
   const row = await queryOne('select role from profiles where id = :id', { id: userId });
   return !!row && String(row.role).toLowerCase() === 'mod';
+}
+
+// Roles that never pay for content. 'mod' has always been exempt; 'special'
+// is a role a mod hands out from the Users page to someone who should have
+// the whole library — reading, downloading, videos, bundles, the book cart
+// and the shop — without ever reaching a payment sheet.
+//
+// Deliberately NOT folded into isAdmin: isAdmin answers "may this person
+// moderate", and a Special user may not. Every purchase/access path below
+// asks this instead, so the two can never drift into each other.
+const FREE_ACCESS_ROLES = ['mod', 'special'];
+
+async function hasFreeAccess(userId) {
+  if (!userId) return false;
+  const row = await queryOne('select role from profiles where id = :id', { id: userId });
+  return !!row && FREE_ACCESS_ROLES.includes(String(row.role).toLowerCase());
 }
 
 // Mods and team members both handle Consult Psychologist requests; a team
@@ -1142,7 +1165,7 @@ async function signEditions(editions) {
 }
 
 async function listBooks(userId) {
-  const freeForMod = await isAdmin(userId);
+  const freeForMod = await hasFreeAccess(userId);
   const { rows } = await query(
     `select b.id, b.title, b.description, b.language, b.category, b.is_free, b.price, b.download_price, b.delivery_cost, b.cover_key, b.created_at, b.uploaded_by,
             count(ba.user_id) as access_count,
@@ -1183,7 +1206,7 @@ async function listBooks(userId) {
      -- current minimum, so an untouched library still reads newest-first).
      order by b.position asc, b.created_at desc
      limit 500`,
-    { userId }
+    { userId: userId ?? ANON_USER_ID }
   );
   const books = await Promise.all(rows.map(async (r) => {
     const editions = parseEditions(r.editions, r);
@@ -1950,7 +1973,7 @@ async function completePlayPurchase({ userId, category, referenceId, productId, 
 // message instead of the client silently failing to open checkout if the
 // env vars are ever unset (e.g. a fresh environment/stage without them).
 async function createBookOrder(userId, bookId) {
-  if (await isAdmin(userId)) return json(400, { error: 'Books are included for moderators' });
+  if (await hasFreeAccess(userId)) return json(400, { error: 'This book is already included in your account' });
   if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
     return json(503, { error: 'Payments are not set up yet — please check back soon.' });
   }
@@ -2040,7 +2063,7 @@ async function verifyBookPurchase(userId, bookId, body) {
 // the list price), but it publishes that price to Play and hands back a
 // product to open the Play sheet against instead of a Razorpay order.
 async function createBookPlayOrder(userId, bookId) {
-  if (await isAdmin(userId)) return json(400, { error: 'Books are included for moderators' });
+  if (await hasFreeAccess(userId)) return json(400, { error: 'This book is already included in your account' });
 
   const book = await queryOne('select title, is_free, price from books where id = :id', { id: bookId });
   if (!book) return json(404, { error: 'Book not found' });
@@ -2117,7 +2140,7 @@ async function checkRedeemCode(rawCode, userId) {
 // title/price into book_cart_order_items so a later catalog edit never
 // changes a past order's total, same reasoning as shop_order_items.
 async function createBookCartOrder(userId, body) {
-  const freeForMod = await isAdmin(userId);
+  const freeForMod = await hasFreeAccess(userId);
   if (!freeForMod && (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET)) {
     return json(503, { error: 'Payments are not set up yet — please check back soon.' });
   }
@@ -2363,7 +2386,7 @@ async function openBook(userId, bookId, body = {}) {
        on conflict (book_id, user_id) do nothing`,
       { bookId, userId }
     );
-  } else if (!(await isAdmin(userId))) {
+  } else if (!(await hasFreeAccess(userId))) {
     const access = await queryOne(
       `select 1 from book_access where book_id = :bookId and user_id = :userId and kind = 'purchase'`,
       { bookId, userId }
@@ -2403,7 +2426,7 @@ async function openBook(userId, bookId, body = {}) {
 // since a book_access row is one-per-(book,user) and can't represent read
 // access and download access at once for the same book.
 async function createBookDownloadOrder(userId, bookId) {
-  if (await isAdmin(userId)) return json(400, { error: 'Book downloads are included for moderators' });
+  if (await hasFreeAccess(userId)) return json(400, { error: 'This download is already included in your account' });
   if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
     return json(503, { error: 'Payments are not set up yet — please check back soon.' });
   }
@@ -2488,7 +2511,7 @@ async function verifyBookDownload(userId, bookId, body) {
 // download — the same separation the Razorpay flow gets from checking
 // notes.kind.
 async function createBookDownloadPlayOrder(userId, bookId) {
-  if (await isAdmin(userId)) return json(400, { error: 'Book downloads are included for moderators' });
+  if (await hasFreeAccess(userId)) return json(400, { error: 'This download is already included in your account' });
 
   const book = await queryOne('select title, download_price from books where id = :id', { id: bookId });
   if (!book) return json(404, { error: 'Book not found' });
@@ -2545,7 +2568,7 @@ async function verifyBookDownloadPlayPurchase(userId, bookId, body) {
 async function downloadBook(userId, bookId, body = {}) {
   const book = await queryOne('select download_price, s3_key, language from books where id = :id', { id: bookId });
   if (!book) return json(404, { error: 'Book not found' });
-  const freeForMod = await isAdmin(userId);
+  const freeForMod = await hasFreeAccess(userId);
   if (book.download_price == null) {
     const bundleDownload = freeForMod && await queryOne(
       `select 1 from book_bundle_items bi
@@ -2644,7 +2667,7 @@ function shapeBundle(row, books, freeForMod = false) {
 }
 
 async function listBundles(userId) {
-  const freeForMod = await isAdmin(userId);
+  const freeForMod = await hasFreeAccess(userId);
   const { rows } = await query(
     `select bb.id, bb.title, bb.description, bb.category, bb.price, bb.original_price,
             bb.download_price, bb.created_at, bb.created_by,
@@ -2653,7 +2676,7 @@ async function listBundles(userId) {
      from book_bundles bb
      order by bb.position asc, bb.created_at desc
      limit 100`,
-    { userId }
+    { userId: userId ?? ANON_USER_ID }
   );
   const items = await bundleItemsFor(rows.map((r) => r.id));
   return json(200, { bundles: rows.map((r) => shapeBundle(r, items.get(r.id) ?? [], freeForMod)) });
@@ -2733,7 +2756,7 @@ async function deleteBundle(userId, bundleId) {
 // (download every book's PDF), mirroring the two independent prices a
 // single book already has.
 async function createBundleOrder(userId, bundleId, kind) {
-  if (await isAdmin(userId)) return json(400, { error: 'Bundles are included for moderators' });
+  if (await hasFreeAccess(userId)) return json(400, { error: 'This bundle is already included in your account' });
   if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
     return json(503, { error: 'Payments are not set up yet — please check back soon.' });
   }
@@ -2896,7 +2919,7 @@ async function renameVideoCategory(userId, body) {
 }
 
 async function listVideos(userId) {
-  const freeForMod = await isAdmin(userId);
+  const freeForMod = await hasFreeAccess(userId);
   const { rows } = await query(
     `select v.id, v.title, v.description, v.language, v.category, v.is_free, v.price, v.kind, v.cover_key, v.created_at, v.uploaded_by,
             count(va.user_id) as access_count,
@@ -2910,7 +2933,7 @@ async function listVideos(userId) {
      group by v.id
      order by v.created_at desc
      limit 500`,
-    { userId }
+    { userId: userId ?? ANON_USER_ID }
   );
   const videos = await Promise.all(rows.map(async (r) => ({
     id: r.id,
@@ -3135,7 +3158,7 @@ async function deleteVideo(userId, videoId) {
 // Starts a Razorpay checkout for a priced video/course — identical shape to
 // createBookOrder.
 async function createVideoOrder(userId, videoId) {
-  if (await isAdmin(userId)) return json(400, { error: 'Videos are included for moderators' });
+  if (await hasFreeAccess(userId)) return json(400, { error: 'This video is already included in your account' });
   if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
     return json(503, { error: 'Payments are not set up yet — please check back soon.' });
   }
@@ -3219,7 +3242,7 @@ async function verifyVideoPurchase(userId, videoId, body) {
 // Play Billing equivalent of createVideoOrder — identical shape to
 // createBookPlayOrder, as the Razorpay pair already were to each other.
 async function createVideoPlayOrder(userId, videoId) {
-  if (await isAdmin(userId)) return json(400, { error: 'Videos are included for moderators' });
+  if (await hasFreeAccess(userId)) return json(400, { error: 'This video is already included in your account' });
 
   const video = await queryOne('select title, is_free, price from videos where id = :id', { id: videoId });
   if (!video) return json(404, { error: 'Video not found' });
@@ -3274,7 +3297,7 @@ async function openVideo(userId, videoId) {
        on conflict (video_id, user_id) do nothing`,
       { videoId, userId }
     );
-  } else if (!(await isAdmin(userId))) {
+  } else if (!(await hasFreeAccess(userId))) {
     const access = await queryOne(
       `select 1 from video_access where video_id = :videoId and user_id = :userId and kind = 'purchase'`,
       { videoId, userId }
@@ -5093,22 +5116,37 @@ async function updateAwsBudget(userId, body) {
 
 // ---- revenue dashboard --------------------------------------------------
 
+// Every way money has ever reached the foundation, in the order a mod
+// most likely wants to read them. `book_cart` is the website's physical
+// book checkout and `shop` its merchandise orders — the latter is the one
+// kind that never touches Razorpay (a mod marks it paid on delivery), so
+// it is reconstructed from shop_orders.status rather than a payment row.
 const REVENUE_CATEGORIES = [
   { key: 'book_purchase', label: 'Book Purchases' },
   { key: 'book_download', label: 'Book Downloads' },
+  { key: 'bundle_purchase', label: 'Bundle Purchases' },
+  { key: 'bundle_download', label: 'Bundle Downloads' },
   { key: 'video_purchase', label: 'Video Purchases' },
   { key: 'career_credits', label: 'Career Planner Credits' },
+  { key: 'book_cart', label: 'Book Orders (delivery)' },
+  { key: 'shop', label: 'Shop Orders' },
   { key: 'donation', label: 'Donations' },
 ];
+
+const REVENUE_LABELS = Object.fromEntries(REVENUE_CATEGORIES.map((c) => [c.key, c.label]));
 
 // Paid totals come from the authoritative access/topup tables (the only
 // ones covering full history), but prefer the exact amount actually paid
 // from payment_orders (matched by razorpay_order_id for credits, or by
-// user+content+category for books/videos, where the "already owns it"
-// check elsewhere guarantees at most one paid order per key) when one
+// user+content+category for books/videos/bundles, where the "already owns
+// it" check elsewhere guarantees at most one paid order per key) when one
 // exists. Falls back to the content's *current* price for anything
 // purchased before payment_orders started recording — the best estimate
 // available for that older data.
+//
+// The order-backed categories (book_cart, shop, donation) skip all that:
+// their own tables record what was actually charged, so there is nothing
+// to fall back to a current price for.
 async function getPaidTotalsFor(category) {
   switch (category) {
     case 'book_purchase': {
@@ -5132,6 +5170,26 @@ async function getPaidTotalsFor(category) {
       );
       return { count: row.cnt, total: Number(row.total) };
     }
+    case 'bundle_purchase': {
+      const row = await queryOne(
+        `select count(*)::int as cnt, coalesce(sum(coalesce(po.amount, bb.price)), 0)::numeric as total
+         from book_bundle_access a
+         join book_bundles bb on bb.id = a.bundle_id
+         left join payment_orders po on po.category = 'bundle_purchase' and po.reference_id = a.bundle_id
+           and po.user_id = a.user_id and po.status = 'paid'`
+      );
+      return { count: row.cnt, total: Number(row.total) };
+    }
+    case 'bundle_download': {
+      const row = await queryOne(
+        `select count(*)::int as cnt, coalesce(sum(coalesce(po.amount, bb.download_price)), 0)::numeric as total
+         from book_bundle_downloads d
+         join book_bundles bb on bb.id = d.bundle_id
+         left join payment_orders po on po.category = 'bundle_download' and po.reference_id = d.bundle_id
+           and po.user_id = d.user_id and po.status = 'paid'`
+      );
+      return { count: row.cnt, total: Number(row.total) };
+    }
     case 'video_purchase': {
       const row = await queryOne(
         `select count(*)::int as cnt, coalesce(sum(coalesce(po.amount, v.price)), 0)::numeric as total
@@ -5144,22 +5202,34 @@ async function getPaidTotalsFor(category) {
       return { count: row.cnt, total: Number(row.total) };
     }
     case 'career_credits': {
+      // career_planner_topups.order_id holds the Razorpay order that paid
+      // for the top-up. (The app's future Play Billing work will add its
+      // own identifier here; the website is Razorpay-only.)
       const row = await queryOne(
         `select count(*)::int as cnt,
                 coalesce(sum(coalesce(po.amount, t.credits_added / :creditsPerRupee)), 0)::numeric as total
          from career_planner_topups t
          left join payment_orders po
-         -- career_planner_topups.order_id holds whichever identifier
-         -- paid for the top-up: a Razorpay order id from the web, or a
-         -- Play purchase token from the Android app.
-         on coalesce(po.razorpay_order_id, po.play_purchase_token) = t.order_id and po.status = 'paid'`,
+           on po.razorpay_order_id = t.order_id and po.status = 'paid'`,
         { creditsPerRupee: CREDITS_PER_RUPEE }
       );
       return { count: row.cnt, total: Number(row.total) };
     }
+    case 'book_cart': {
+      const row = await queryOne(
+        `select count(*)::int as cnt, coalesce(sum(total_amount), 0)::numeric as total
+         from book_cart_orders where status = 'paid'`
+      );
+      return { count: row.cnt, total: Number(row.total) };
+    }
+    case 'shop': {
+      const row = await queryOne(
+        `select count(*)::int as cnt, coalesce(sum(total_amount), 0)::numeric as total
+         from shop_orders where status = 'paid'`
+      );
+      return { count: row.cnt, total: Number(row.total) };
+    }
     case 'donation': {
-      // The only category whose own table records what was actually
-      // given, so there is nothing to fall back to a current price for.
       const row = await queryOne(
         `select count(*)::int as cnt, coalesce(sum(amount), 0)::numeric as total
          from donations where status = 'paid'`
@@ -5203,6 +5273,79 @@ async function getRevenueSummary(userId) {
   return json(200, { categories, grandTotalPaid });
 }
 
+// The flat ledger behind the summary: every individual payment that
+// actually succeeded, newest first, across every category at once.
+//
+// Unlike getPaidTotalsFor above this makes no estimates — it reads only
+// rows that record a real settled amount (payment_orders.status 'paid',
+// plus the shop's own mod-marked orders, which never go through
+// Razorpay). That makes it the figure to reconcile against the Razorpay
+// dashboard, which is exactly what a "money received" view is for, so it
+// carries its own total rather than borrowing the summary's.
+//
+// `reference` is the Razorpay order id, so a mod can paste a line of this
+// straight into Razorpay's dashboard search and land on the payment.
+async function getRevenueTransactions(userId) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+
+  const { rows } = await query(
+    `select po.category,
+            po.amount,
+            po.created_at,
+            po.razorpay_order_id as reference,
+            p.full_name as buyer_name,
+            coalesce(b.title, v.title, bb.title,
+                     case when po.category = 'donation' then 'Donation'
+                          when po.category = 'career_credits' then 'Credits top-up'
+                          when po.category = 'book_cart' then 'Book order (delivery)'
+                     end) as item_title
+     from payment_orders po
+     left join profiles p on p.id = po.user_id
+     left join books b on b.id = po.reference_id
+       and po.category in ('book_purchase', 'book_download')
+     left join videos v on v.id = po.reference_id and po.category = 'video_purchase'
+     left join book_bundles bb on bb.id = po.reference_id
+       and po.category in ('bundle_purchase', 'bundle_download')
+     where po.status = 'paid'
+
+     union all
+
+     -- The shop is cash-on-delivery: a mod flips the order to 'paid', so
+     -- there is no payment_orders row to union in, only the order itself.
+     select 'shop' as category,
+            o.total_amount as amount,
+            o.created_at,
+            null as reference,
+            p.full_name as buyer_name,
+            coalesce(
+              (select string_agg(i.title, ', ') from shop_order_items i where i.order_id = o.id),
+              'Shop order'
+            ) as item_title
+     from shop_orders o
+     join profiles p on p.id = o.user_id
+     where o.status = 'paid'
+
+     order by created_at desc
+     limit 1000`
+  );
+
+  const items = rows.map((r) => ({
+    category: r.category,
+    label: REVENUE_LABELS[r.category] ?? r.category,
+    amount: Number(r.amount) || 0,
+    buyerName: r.buyer_name || null,
+    itemTitle: r.item_title || null,
+    reference: r.reference || null,
+    paidAt: r.created_at,
+  }));
+
+  return json(200, {
+    items,
+    total: items.reduce((sum, i) => sum + i.amount, 0),
+    count: items.length,
+  });
+}
+
 async function getRevenueDetail(userId, category) {
   if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
   if (!REVENUE_CATEGORIES.some((c) => c.key === category)) {
@@ -5233,6 +5376,28 @@ async function getRevenueDetail(userId, category) {
          and po.user_id = bd.user_id and po.status = 'paid'
        order by bd.created_at desc`
     ));
+  } else if (category === 'bundle_purchase') {
+    ({ rows } = await query(
+      `select bb.title as item_title, p.full_name as buyer_name,
+              coalesce(po.amount, bb.price) as amount, a.created_at as purchased_at
+       from book_bundle_access a
+       join book_bundles bb on bb.id = a.bundle_id
+       join profiles p on p.id = a.user_id
+       left join payment_orders po on po.category = 'bundle_purchase' and po.reference_id = a.bundle_id
+         and po.user_id = a.user_id and po.status = 'paid'
+       order by a.created_at desc`
+    ));
+  } else if (category === 'bundle_download') {
+    ({ rows } = await query(
+      `select bb.title as item_title, p.full_name as buyer_name,
+              coalesce(po.amount, bb.download_price) as amount, d.created_at as purchased_at
+       from book_bundle_downloads d
+       join book_bundles bb on bb.id = d.bundle_id
+       join profiles p on p.id = d.user_id
+       left join payment_orders po on po.category = 'bundle_download' and po.reference_id = d.bundle_id
+         and po.user_id = d.user_id and po.status = 'paid'
+       order by d.created_at desc`
+    ));
   } else if (category === 'video_purchase') {
     ({ rows } = await query(
       `select v.title as item_title, p.full_name as buyer_name,
@@ -5254,12 +5419,33 @@ async function getRevenueDetail(userId, category) {
        from career_planner_topups t
        join profiles p on p.id = t.user_id
        left join payment_orders po
-         -- career_planner_topups.order_id holds whichever identifier
-         -- paid for the top-up: a Razorpay order id from the web, or a
-         -- Play purchase token from the Android app.
-         on coalesce(po.razorpay_order_id, po.play_purchase_token) = t.order_id and po.status = 'paid'
+         on po.razorpay_order_id = t.order_id and po.status = 'paid'
        order by t.created_at desc`,
       { creditsPerRupee: CREDITS_PER_RUPEE }
+    ));
+  } else if (category === 'book_cart') {
+    ({ rows } = await query(
+      `select coalesce(
+                (select string_agg(i.title, ', ') from book_cart_order_items i where i.order_id = o.id),
+                'Book order'
+              ) as item_title,
+              p.full_name as buyer_name, o.total_amount as amount, o.created_at as purchased_at
+       from book_cart_orders o
+       join profiles p on p.id = o.user_id
+       where o.status = 'paid'
+       order by o.created_at desc`
+    ));
+  } else if (category === 'shop') {
+    ({ rows } = await query(
+      `select coalesce(
+                (select string_agg(i.title, ', ') from shop_order_items i where i.order_id = o.id),
+                'Shop order'
+              ) as item_title,
+              p.full_name as buyer_name, o.total_amount as amount, o.created_at as purchased_at
+       from shop_orders o
+       join profiles p on p.id = o.user_id
+       where o.status = 'paid'
+       order by o.created_at desc`
     ));
   } else if (category === 'donation') {
     // Here — unlike the public /donations list — the amount is shown:
@@ -5287,7 +5473,7 @@ async function getRevenueDetail(userId, category) {
 // so a later price or title edit never changes a past order's total.
 
 async function listProducts(userId) {
-  const freeForMod = await isAdmin(userId);
+  const freeForMod = await hasFreeAccess(userId);
   const { rows } = await query(
     `select id, title, description, price, stock, cover_key, category, is_active, created_at
      from products
@@ -5459,7 +5645,7 @@ async function placeOrder(userId, body) {
   const address = await queryOne('select id from addresses where id = :id and user_id = :userId', { id: addressId, userId });
   if (!address) return json(400, { error: 'Delivery address not found' });
 
-  const freeForMod = await isAdmin(userId);
+  const freeForMod = await hasFreeAccess(userId);
   const decremented = [];
   let orderItems = [];
   try {
@@ -5715,6 +5901,29 @@ export const handler = async (event) => {
     // else it is undefined and listDonations treats them as a visitor.
     if (path === '/donations' && method === 'GET') return await listDonations();
 
+    // Public browsing. Anyone may look at the library, the shelf of
+    // bundles, the gallery and the video list without an account — these
+    // rows carry covers, titles, categories and prices only. Everything
+    // that *consumes* the content (openBook, downloadBook, openVideo)
+    // stays behind the gate below, so a visitor sees what is on offer and
+    // is asked to sign in at the moment they try to read/download/watch.
+    //
+    // Served on their own /public/* paths rather than opening up /books
+    // and friends directly, because auth is decided per route at the API
+    // Gateway: ANY /{proxy+} carries the JWT authorizer, and a route with
+    // AuthorizationType NONE gets no authorizer context at all. Making
+    // /books public would therefore blank out claims.sub for *signed-in*
+    // callers too and silently strip every per-user flag (hasAccess,
+    // freeForMod, gift prices) from the response. Keeping the two apart
+    // leaves the authenticated routes byte-for-byte as they were.
+    //
+    // userId is deliberately not forwarded: these paths are reachable
+    // without a verified token, so anything it said could not be trusted.
+    if (path === '/public/gallery/photos' && method === 'GET') return await listGalleryPhotos();
+    if (path === '/public/books' && method === 'GET') return await listBooks(undefined);
+    if (path === '/public/book-bundles' && method === 'GET') return await listBundles(undefined);
+    if (path === '/public/videos' && method === 'GET') return await listVideos(undefined);
+
     if (!userId) return json(401, { error: 'Unauthorized' });
 
     if (path === '/profile' && method === 'GET') return await getProfile(userId);
@@ -5932,6 +6141,9 @@ export const handler = async (event) => {
     if (path === '/admin/aws-budget' && method === 'PATCH') return await updateAwsBudget(userId, body);
 
     if (path === '/admin/revenue' && method === 'GET') return await getRevenueSummary(userId);
+    // Ahead of the /:category match below, which would otherwise swallow
+    // 'transactions' and answer 'Unknown category'.
+    if (path === '/admin/revenue/transactions' && method === 'GET') return await getRevenueTransactions(userId);
     m = path.match(/^\/admin\/revenue\/([^/]+)$/);
     if (m && method === 'GET') return await getRevenueDetail(userId, m[1]);
 

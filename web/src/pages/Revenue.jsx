@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getRevenueDetail, getRevenueSummary } from '../lib/api';
+import { getRevenueDetail, getRevenueSummary, getRevenueTransactions } from '../lib/api';
 import { useApiData, invalidateApiCache } from '../lib/useApiData';
 import DashboardBackLink from '../components/DashboardBackLink';
 import './ContentPage.css';
@@ -19,9 +19,23 @@ import './Revenue.css';
 const inr = (n) =>
   `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
+const dateTime = (v) =>
+  v ? new Date(v).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+
 export default function Revenue() {
   const { data, loading, error, refresh } = useApiData('admin-revenue', () => getRevenueSummary(), { ttlMs: 30_000 });
+  const {
+    data: ledger,
+    loading: ledgerLoading,
+    error: ledgerError,
+    refresh: refreshLedger,
+  } = useApiData('admin-revenue-transactions', () => getRevenueTransactions(), { ttlMs: 30_000 });
   const [openCategory, setOpenCategory] = useState(null);
+  // Two ways of reading the same money: totals rolled up by category, or
+  // the flat ledger of individual payments. They do not have to agree --
+  // see the note under the ledger -- so they are separate views rather
+  // than one screen where the difference would look like an error.
+  const [view, setView] = useState('categories');
 
   const categories = data?.categories ?? [];
 
@@ -34,18 +48,47 @@ export default function Revenue() {
           className="btn btn-glass"
           onClick={() => {
             invalidateApiCache('admin-revenue');
+            invalidateApiCache('admin-revenue-transactions');
             refresh();
+            refreshLedger();
           }}
-          disabled={loading}
+          disabled={loading || ledgerLoading}
         >
           Refresh
         </button>
       </div>
 
-      {loading && !data && <p className="content-page__empty">Adding it up…</p>}
-      {error && !loading && <p className="content-page__error">Couldn't load revenue — {error.message}</p>}
+      <div className="revenue__tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'categories'}
+          className={'revenue__tab' + (view === 'categories' ? ' is-active' : '')}
+          onClick={() => setView('categories')}
+        >
+          By category
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'transactions'}
+          className={'revenue__tab' + (view === 'transactions' ? ' is-active' : '')}
+          onClick={() => setView('transactions')}
+        >
+          All transactions
+        </button>
+      </div>
 
-      {!!data && (
+      {view === 'transactions' && (
+        <Transactions ledger={ledger} loading={ledgerLoading} error={ledgerError} />
+      )}
+
+      {view === 'categories' && loading && !data && <p className="content-page__empty">Adding it up…</p>}
+      {view === 'categories' && error && !loading && (
+        <p className="content-page__error">Couldn't load revenue — {error.message}</p>
+      )}
+
+      {view === 'categories' && !!data && (
         <>
           <div className="glass glass-panel revenue__total">
             <p>Total earned (paid)</p>
@@ -82,13 +125,71 @@ export default function Revenue() {
         </>
       )}
 
-      {openCategory && (
+      {view === 'categories' && openCategory && (
         <RevenueDetail
           category={categories.find((c) => c.key === openCategory)}
           onClose={() => setOpenCategory(null)}
         />
       )}
     </div>
+  );
+}
+
+// Every successful payment, newest first. Unlike the category roll-up
+// this is a ledger of recorded amounts only — no falling back to an
+// item's current price — which is what makes it the view to reconcile
+// against the Razorpay dashboard. `reference` is the Razorpay order id,
+// so a row can be pasted straight into Razorpay's own search.
+//
+// It will usually read LOWER than the category totals, and that is
+// correct rather than a bug: payment_orders only started recording when
+// it was added, so anything bought before that exists in the access
+// tables (which the roll-up reads) but has no payment row to list here.
+function Transactions({ ledger, loading, error }) {
+  if (loading && !ledger) return <p className="content-page__empty">Loading the ledger…</p>;
+  if (error && !loading) {
+    return <p className="content-page__error">Couldn't load transactions — {error.message}</p>;
+  }
+  if (!ledger) return null;
+
+  const items = ledger.items ?? [];
+
+  return (
+    <>
+      <div className="glass glass-panel revenue__total">
+        <p>Money received (recorded payments)</p>
+        <strong>{inr(ledger.total)}</strong>
+      </div>
+
+      {items.length === 0 && <p className="content-page__empty">No successful payments recorded yet.</p>}
+
+      {items.length > 0 && (
+        <ul className="revenue__items revenue__ledger">
+          {items.map((item, i) => (
+            <li key={(item.reference ?? item.category) + '-' + item.paidAt + '-' + i}>
+              <span className="revenue__item-main">
+                <span className="revenue__item-title">{item.itemTitle || item.label}</span>
+                <span className="text-grey">
+                  {item.buyerName || 'Unknown buyer'} · {item.label}
+                </span>
+                {!!item.reference && <span className="revenue__ref">{item.reference}</span>}
+              </span>
+              <span className="revenue__item-side">
+                <strong>{inr(item.amount)}</strong>
+                <span className="text-grey">{dateTime(item.paidAt)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <p className="revenue__caveat">
+        {ledger.count} successful {ledger.count === 1 ? 'payment' : 'payments'}, newest first — exact amounts as
+        recorded at the time. Purchases made before payment recording was added have no row here, so this can read
+        lower than the category totals. Shop orders are included, and are marked paid by a mod on delivery rather
+        than through Razorpay.
+      </p>
+    </>
   );
 }
 

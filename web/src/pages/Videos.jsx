@@ -15,6 +15,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useApiData, useDebouncedValue, invalidateApiCache } from '../lib/useApiData';
 import { usePagination } from '../lib/usePagination';
 import { buildCategories, categoryOf } from '../lib/categories';
+import { useRequireSignIn } from '../lib/useRequireSignIn';
 import LazyImage from '../components/LazyImage';
 import SkeletonGrid from '../components/SkeletonGrid';
 import Pagination from '../components/Pagination';
@@ -37,6 +38,7 @@ export default function Videos() {
   const { isMod, isSignedIn, session } = useAuth();
   const { videoId } = useParams();
   const navigate = useNavigate();
+  const requireSignIn = useRequireSignIn();
   const { data, loading, error, refresh } = useApiData('videos', () => getVideos(), { ttlMs: 30_000 });
   const [search, setSearch] = useState('');
   const [showUpload, setShowUpload] = useState(false);
@@ -66,6 +68,7 @@ export default function Videos() {
   // every clip comes back signed from the same endpoint the app uses, so
   // there is nothing the app can show that this can't.
   async function handleWatch(video) {
+    if (requireSignIn()) return;
     setActionError('');
     setBusyId(video.id);
     try {
@@ -85,6 +88,7 @@ export default function Videos() {
   // it opens the video straight afterwards so paying and watching is one
   // movement rather than two.
   async function handleBuy(video) {
+    if (requireSignIn()) return;
     setActionError('');
     setBusyId(video.id);
     try {

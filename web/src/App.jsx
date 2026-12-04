@@ -1,5 +1,5 @@
 import { Suspense, lazy } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useParams } from 'react-router-dom';
 import Layout from './components/Layout';
 import ProtectedRoute, { ModRoute } from './components/ProtectedRoute';
 import { bookCartEnabled } from './lib/cartAvailability';
@@ -27,6 +27,19 @@ function PageFallback() {
   return <div className="container" style={{ padding: '60px 20px' }} />;
 }
 
+// /bundles/:id is the pretty, shareable form of a bundle link (see
+// lib/share.js). It is only an entry point: it hands straight over to
+// /books?bundle=:id, which is where the shelf actually lives.
+//
+// A query parameter rather than its own page because the bundle dialog
+// opens *over* the books grid — giving it a second Route would make it a
+// different element to React, so opening or closing a bundle would
+// remount Books and throw away the grid's search, category and page.
+function BundleShareRedirect() {
+  const { bundleId } = useParams();
+  return <Navigate to={`/books?bundle=${encodeURIComponent(bundleId)}`} replace />;
+}
+
 export default function App() {
   return (
     <Layout>
@@ -51,9 +64,18 @@ export default function App() {
               Not to be confused with /b/:id and /v/:id, which never reach
               React Router at all: public/_redirects rewrites those to
               share.html, the "open this in the app" landing page. */}
-          <Route path="/books/:bookId?" element={<ProtectedRoute><Books /></ProtectedRoute>} />
-          <Route path="/gallery" element={<ProtectedRoute><Gallery /></ProtectedRoute>} />
-          <Route path="/videos/:videoId?" element={<ProtectedRoute><Videos /></ProtectedRoute>} />
+          {/* Browsing is open to everyone — the library, the gallery and
+              the video list are a shop window, and a visitor who has to
+              sign up before seeing a single cover has no reason to.
+              Reading, downloading and watching still require an account:
+              each of those actions re-checks and sends a signed-out
+              visitor to /login (see the pages' requireSignIn helpers, and
+              the authenticated openBook/downloadBook/openVideo routes in
+              the Lambda, which are the real enforcement). */}
+          <Route path="/books/:bookId?" element={<Books />} />
+          <Route path="/bundles/:bundleId" element={<BundleShareRedirect />} />
+          <Route path="/gallery" element={<Gallery />} />
+          <Route path="/videos/:videoId?" element={<Videos />} />
           <Route path="/services" element={<ProtectedRoute><Services /></ProtectedRoute>} />
           <Route path="/cart" element={bookCartEnabled ? <Cart /> : <Navigate to="/books" replace />} />
           <Route path="/orders" element={<ProtectedRoute><Orders /></ProtectedRoute>} />

@@ -167,3 +167,49 @@
   align-items: flex-end;
   font-size: 0.8rem;
 }
+
+/* Category roll-up vs. the flat ledger: two readings of the same money,
+   so each gets a tab rather than being stacked, where the gap between the
+   two totals would look like an error instead of the difference in what
+   each one counts. */
+.revenue__tabs {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 18px;
+}
+
+.revenue__tab {
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--grey-300);
+  font-size: 0.92rem;
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.revenue__tab:hover {
+  color: var(--grey-100);
+}
+
+.revenue__tab.is-active {
+  color: var(--grey-100);
+  border-color: var(--accent-dim);
+  background: var(--glass-bg-strong);
+}
+
+/* The ledger renders at the top level, not inside a sheet, so it needs
+   the spacing .revenue__items would otherwise inherit from one. */
+.revenue__ledger {
+  margin-top: 16px;
+}
+
+/* The Razorpay order id: monospaced and dimmed, because it is there to be
+   copied into Razorpay's dashboard search rather than read. */
+.revenue__ref {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.76rem;
+  color: var(--grey-500);
+  word-break: break-all;
+}

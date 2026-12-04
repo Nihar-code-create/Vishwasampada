@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   deleteBook,
   deleteBookBundle,
@@ -31,6 +31,7 @@ import { bookCartEnabled } from '../lib/cartAvailability';
 import { useApiData, useDebouncedValue, invalidateApiCache } from '../lib/useApiData';
 import { usePagination } from '../lib/usePagination';
 import { useDragReorder } from '../lib/useDragReorder';
+import { useRequireSignIn } from '../lib/useRequireSignIn';
 import { buildCategories, categoryOf } from '../lib/categories';
 import { DEFAULT_BOOK_CATEGORIES } from '../lib/bookCategories';
 import BookCover from '../components/BookCover';
@@ -143,6 +144,13 @@ export default function Books() {
   const { session, isMod } = useAuth();
   const { bookId } = useParams();
   const navigate = useNavigate();
+  const requireSignIn = useRequireSignIn();
+  // Which bundle is open lives in the URL (?bundle=<id>) rather than in
+  // state, so the Share control inside the dialog has something real to
+  // hand over and a shared /bundles/:id link opens straight onto it. Same
+  // reasoning as :bookId above — see BundleShareRedirect in src/App.jsx
+  // for why it is a query parameter and not a route of its own.
+  const [searchParams, setSearchParams] = useSearchParams();
   const { addItem } = useCart();
   const { data, loading, error, refresh: refreshBooks } = useApiData('books', () => getBooks(), { ttlMs: 30_000 });
   const { data: bundleData, refresh: refreshBundles } = useApiData('book-bundles', () => getBookBundles(), {
@@ -162,7 +170,6 @@ export default function Books() {
   const [editingBook, setEditingBook] = useState(null);
   const [category, setCategory] = useState(ALL_CATEGORIES);
   const [bundles, setBundles] = useState([]);
-  const [openBundleId, setOpenBundleId] = useState(null);
   const [bundleBusy, setBundleBusy] = useState(false);
   const [bundleError, setBundleError] = useState('');
   const [showBundleForm, setShowBundleForm] = useState(false);
@@ -230,7 +237,25 @@ export default function Books() {
   }, [searchedBooks, activeCategory]);
 
   const showBundles = activeCategory === ALL_CATEGORIES || activeCategory === BUNDLES_CATEGORY;
-  const openBundle = bundles.find((b) => b.id === openBundleId) ?? null;
+  const openBundleId = searchParams.get('bundle');
+  const openBundle = openBundleId ? bundles.find((b) => b.id === openBundleId) ?? null : null;
+
+  const setOpenBundleId = useCallback(
+    (id) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (id) next.set('bundle', id);
+          else next.delete('bundle');
+          return next;
+        },
+        // Opening a bundle is a step the back button should undo;
+        // closing it again should not pile a second entry on top.
+        { replace: !id }
+      );
+    },
+    [setSearchParams]
+  );
 
   const { page, setPage, pageCount, pageItems } = usePagination(filteredBooks, 12);
 
@@ -247,6 +272,7 @@ export default function Books() {
   // `language` is whichever edition the detail modal had selected; absent
   // means the book's primary one.
   const handleRead = async (book, language) => {
+    if (requireSignIn()) return;
     setActionError('');
     setOpeningId(book.id);
     try {
@@ -294,6 +320,7 @@ export default function Books() {
   // is switched off (see lib/cartAvailability.js), so a paid book could
   // only ever be bought as a download, at the download price.
   const handleBuyRead = async (book, language) => {
+    if (requireSignIn()) return;
     setActionError('');
     setOpeningId(book.id);
     try {
@@ -320,6 +347,7 @@ export default function Books() {
   };
 
   const handleAddToCart = (book, quantity, unitPrice) => {
+    if (requireSignIn()) return;
     addItem({ id: book.id, title: book.title, price: unitPrice, imageUrl: book.coverUrl }, quantity);
   };
 
@@ -333,6 +361,7 @@ export default function Books() {
   // to run again — for another edition or the same one — as often as the
   // buyer wants; the server re-checks the entitlement, not a quota.
   const handleDownload = async (book, language) => {
+    if (requireSignIn()) return;
     setActionError('');
     setDownloadingId(book.id);
     setDownloadProgress(null);
@@ -348,6 +377,7 @@ export default function Books() {
   };
 
   const handleBuyDownload = async (book, language) => {
+    if (requireSignIn()) return;
     setActionError('');
     setDownloadingId(book.id);
     try {
@@ -445,6 +475,7 @@ export default function Books() {
   // uses; the server fans the payment out into per-book access rows, so
   // every book in it has to be marked owned locally too.
   const buyBundle = async (bundle, kind) => {
+    if (requireSignIn()) return;
     setBundleError('');
     setBundleBusy(true);
     try {
@@ -583,6 +614,13 @@ export default function Books() {
           with no hint of why. */}
       {!!bookId && !loading && !error && books.length > 0 && !selectedBook && (
         <p className="content-page__empty">That shared book isn't available any more.</p>
+      )}
+      {/* The same for a shared bundle link (/bundles/:id, which lands here
+          as ?bundle=:id) pointing at a bundle that has since been deleted.
+          Gated on the shelf having loaded, so it never flashes up in the
+          moment between arriving and the bundles arriving. */}
+      {!!openBundleId && !loading && !error && bundles.length > 0 && !openBundle && (
+        <p className="content-page__empty">That shared bundle isn't available any more.</p>
       )}
 
       {/* Only worth saying once there are two cards to swap. The order is

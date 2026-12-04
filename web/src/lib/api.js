@@ -198,12 +198,24 @@ export const getSchools = (q) => request(`/schools?query=${encodeURIComponent(q)
 
 // ---- content: books / gallery / videos / services -------------------------
 
-export const getBooks = () => request('/books');
+// Browsing works signed out. These four lists have a public twin on the
+// API (the /public/* block in the Lambda) which is a *separate* route,
+// because an API Gateway route that allows anonymous callers carries no
+// JWT context at all — so a signed-in visitor has to keep using the
+// authenticated path or the response loses every per-user flag
+// (hasAccess, hasDownloadAccess, freeForMod, gift prices).
+//
+// Reading, downloading and watching are not here: those stay
+// authenticated, which is what turns a signed-out click into a prompt to
+// sign in rather than a silent failure.
+const browse = (path) => (loadSession() ? request(path) : request(`/public${path}`, { auth: false }));
+
+export const getBooks = () => browse('/books');
 // Every category any book currently uses — books carry free text with no
 // lookup table behind them, so this is the whole vocabulary there is.
 export const getBookCategories = () => request('/books/categories');
-export const getGalleryPhotos = () => request('/gallery/photos');
-export const getVideos = () => request('/videos');
+export const getGalleryPhotos = () => browse('/gallery/photos');
+export const getVideos = () => browse('/videos');
 export const getQuoteOfDay = () => request('/quote-of-day');
 export const getServices = () => request('/services');
 
@@ -272,6 +284,9 @@ export const patchUserRole = (id, role) => request(`/admin/users/${id}`, { metho
 export const postUserRestriction = (id, body) => request(`/admin/users/${id}/restriction`, { method: 'POST', body });
 export const getRevenueSummary = () => request('/admin/revenue');
 export const getRevenueDetail = (category) => request(`/admin/revenue/${category}`);
+// Every individual successful payment, newest first, across all
+// categories — the ledger to reconcile against the Razorpay dashboard.
+export const getRevenueTransactions = () => request('/admin/revenue/transactions');
 
 // ---- donations. The list is public (a running total and the donors'
 // names, never their amounts — see listDonations in the Lambda); giving
@@ -293,7 +308,7 @@ export const patchDonationSettings = (body) => request('/donations/settings', { 
 // price (see book_bundles in aws/schema.sql). Buying one grants ordinary
 // per-book access, so after a verified payment every /books path behaves as
 // if each book had been bought on its own.
-export const getBookBundles = () => request('/book-bundles');
+export const getBookBundles = () => browse('/book-bundles');
 export const postBookBundle = (body) => request('/book-bundles', { method: 'POST', body });
 export const deleteBookBundle = (id) => request(`/book-bundles/${id}`, { method: 'DELETE' });
 export const postBundleOrder = (id) => request(`/book-bundles/${id}/order`, { method: 'POST' });

@@ -5,6 +5,10 @@ export const ROLES = [
   { key: 'teacher', label: 'Teacher', color: '#2563eb' },
   { key: 'student', label: 'Student', color: '#16a34a' },
   { key: 'cap_tutor', label: 'CAP Educator', color: '#9333ea' },
+  // Everything in the library for nothing — books, downloads, videos,
+  // bundles, the book cart and the shop — with none of a mod's powers.
+  // See hasFreeAccess() in the Lambda, which is what actually enforces it.
+  { key: 'special', label: 'Special', color: '#e11d48' },
 ];
 
 export function normalizeRole(role) {

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import CircularCarousel from './CircularCarousel';
+import ShareButton from './ShareButton';
+import { buildBundleShareUrl } from '../lib/share';
 import './BundleDetailModal.css';
 
 // What a user sees after tapping a bundle on the e-books shelf.
@@ -53,6 +55,20 @@ export default function BundleDetailModal({
           ✕
         </button>
 
+        {/* The counterpart of the Share control in BookDetailModal. The
+            link opens this bundle for whoever receives it — see
+            lib/share.js and the /bundles/:bundleId route. Signed out they
+            will still see the bundle and its books; only reading and
+            downloading asks them to sign in. */}
+        <div className="bundle-view__tools">
+          <ShareButton
+            url={buildBundleShareUrl(bundle.id)}
+            title={bundle.title}
+            text={`"${bundle.title}" on Vishwasampada:`}
+            label="Share this bundle"
+          />
+        </div>
+
         <header className="bundle-view__head">
           <span className="badge">{bundle.category}</span>
           <h2 className="bundle-view__title">{bundle.title}</h2>
@@ -85,7 +101,7 @@ export default function BundleDetailModal({
 
         <div className="bundle-view__actions">
           {bundle.hasAccess ? (
-            <span className="bundle-view__owned">{bundle.freeForMod ? 'Included for moderators' : 'You own this bundle'}</span>
+            <span className="bundle-view__owned">{bundle.freeForMod ? 'Included in your account' : 'You own this bundle'}</span>
           ) : (
             <button className="btn btn-accent" disabled={busy} onClick={() => onBuy(bundle)}>
               {busy ? 'Opening checkout…' : `Buy bundle — ₹${bundle.price}`}
