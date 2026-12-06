@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import GlassSurface from './GlassSurface';
 import Avatar from './Avatar';
 import ConfirmDialog from './ConfirmDialog';
+import ReportContentDialog from './ReportContentDialog';
 import { COLORS, FONTS } from '../constants/theme';
 import { ROLES, normalizeRole, roleInfo } from '../constants/roles';
 import { deleteUser, updateUserRestriction, updateUserRole } from '../lib/adminUsers';
@@ -38,6 +39,7 @@ function restrictionFromUser(user) {
 export default function UserDetailDialog({ visible, user, isAdmin, onClose, onApplied, onDeleted }) {
   const { user: currentUser } = useAuth();
   const [selectedRole, setSelectedRole] = useState('member');
+  const [reportOpen, setReportOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [restrictionType, setRestrictionType] = useState('none');
   const [suspendHours, setSuspendHours] = useState('');
@@ -162,10 +164,15 @@ export default function UserDetailDialog({ visible, user, isAdmin, onClose, onAp
             </View>
 
             {!!user.email && !!user.username && <DetailRow label="Username" value={`@${user.username}`} />}
-            <DetailRow label="Mobile Number" value={user.mobile_number} />
-            <DetailRow label="Country" value={user.country} />
-            <DetailRow label="State" value={user.state} />
-            <DetailRow label="City" value={user.city} />
+            {/* The backend withholds the mobile number from everyone but a
+                mod, and the location fields from anyone viewing a profile
+                whose owner has turned visibility off (see listAdminUsers).
+                Rendered conditionally so a non-mod sees a shorter card
+                rather than four rows of "—" that read as a loading bug. */}
+            {!!user.mobile_number && <DetailRow label="Mobile Number" value={user.mobile_number} />}
+            {!!user.country && <DetailRow label="Country" value={user.country} />}
+            {!!user.state && <DetailRow label="State" value={user.state} />}
+            {!!user.city && <DetailRow label="City" value={user.city} />}
 
             <Text style={styles.label}>Role</Text>
             {isAdmin ? (
@@ -275,9 +282,31 @@ export default function UserDetailDialog({ visible, user, isAdmin, onClose, onAp
                 )}
               </Pressable>
             )}
+            {/* Any member can browse this directory and sees other
+                people's names and uploaded avatars, so Play's UGC rules
+                expect a way to report one. Mods excepted on their own
+                row - they already have Block/Suspend/Delete above. */}
+            {!isSelf && !isAdmin && (
+              <Pressable style={styles.reportLink} onPress={() => setReportOpen(true)} hitSlop={8}>
+                <Ionicons name="flag-outline" size={13} color="#b91c1c" />
+                <Text style={styles.reportLinkText}>Report this user</Text>
+              </Pressable>
+            )}
           </GlassSurface>
         </View>
       </View>
+
+      <ReportContentDialog
+        visible={reportOpen}
+        onClose={() => setReportOpen(false)}
+        subjectType="user"
+        subjectId={user.id}
+        subjectExcerpt={[user.full_name, user.username ? `@${user.username}` : null]
+          .filter(Boolean)
+          .join(' ')}
+        title="Report this user"
+        description="Tell us what is wrong with this profile. A moderator will review it."
+      />
 
       <ConfirmDialog
         visible={deleteConfirmOpen}
@@ -296,6 +325,18 @@ const styles = StyleSheet.create({
   modalRoot: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  reportLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 14,
+  },
+  reportLinkText: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    color: '#b91c1c',
   },
   centerWrap: {
     flex: 1,

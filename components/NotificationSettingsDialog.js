@@ -27,7 +27,12 @@ export default function NotificationSettingsDialog({ visible, onClose }) {
     setPrefs(next);
     saveNotificationPrefs(next);
     if ('allEnabled' in patch || 'quoteEnabled' in patch) {
-      rearmQuoteNotification();
+      // The one place the POST_NOTIFICATIONS prompt is allowed to appear:
+      // the user has just asked for notifications, so the system dialog
+      // arrives with obvious context. The launch-time re-arm only checks
+      // (see rearmQuoteNotification). Requesting only when the toggles
+      // land ON keeps turning them *off* from raising a prompt.
+      rearmQuoteNotification({ requestPermission: next.allEnabled && next.quoteEnabled });
     }
   };
 

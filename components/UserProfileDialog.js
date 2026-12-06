@@ -92,7 +92,10 @@ export default function UserProfileDialog({ visible, userId, onClose }) {
                 <Text style={styles.privateNote}>This profile is private.</Text>
               ) : (
                 <View style={styles.details}>
-                  <DetailRow label="Phone Number" value={profile.mobileNumber} />
+                  {/* Only the owner and mods get mobileNumber back from
+                      /users/:id/profile now — making a profile public no
+                      longer publishes a phone number. */}
+                  {!!profile.mobileNumber && <DetailRow label="Phone Number" value={profile.mobileNumber} />}
                   <DetailRow label="Place" value={placeFrom(profile)} />
                   <DetailRow label="School" value={profile.schoolName} />
                   <DetailRow label="Role" value={roleInfo(profile.role).label} />

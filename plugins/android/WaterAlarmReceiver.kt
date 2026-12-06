@@ -83,11 +83,18 @@ class WaterAlarmReceiver : BroadcastReceiver() {
     }
 
     // Android 12+ gates setAlarmClock/setExact* behind the user-granted
-    // "Alarms & reminders" special access, and from Android 13 (targetSdk
-    // 33+) that access is NOT granted on install — so on a fresh install
-    // this is the normal state, not an edge case. Calling setAlarmClock
-    // without it throws SecurityException, which in a BroadcastReceiver
-    // (including WaterAlarmBootReceiver, on every boot) crashes the app.
+    // "Alarms & reminders" special access. Since SCHEDULE_EXACT_ALARM was
+    // dropped from app.json (Play restricts it to apps whose core
+    // function is alarms/calendars, which a water reminder inside an
+    // education app is not), the app no longer holds that permission at
+    // all — so on API 31+ this is now always false, and the inexact
+    // branch in scheduleNext below is the only one that ever runs.
+    //
+    // The exact branch is kept, guarded, rather than deleted: it costs
+    // nothing and is what would take effect again if the permission were
+    // ever reinstated. Calling setAlarmClock without the grant throws
+    // SecurityException, which in a BroadcastReceiver (including
+    // WaterAlarmBootReceiver, on every boot) would crash the app.
     fun canScheduleExact(context: Context): Boolean {
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
       val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { Linking, StyleSheet, View } from 'react-native';
+import { BackHandler, Linking, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -232,6 +232,60 @@ export default function App() {
     setPendingMoreFeature(key);
     navigateTo('more');
   };
+
+  // Android's hardware/gesture Back. Nothing ever registered a handler for
+  // it, so the system default applied everywhere: Back finished the
+  // Activity. In practice that meant Back closed the entire app from any
+  // sub-page, from the open side menu, and from inside a game — throwing
+  // away the game in progress. Dialogs were never affected, because they
+  // are real <Modal>s and Android routes the press to the Modal's own
+  // window (onRequestClose) without it ever reaching this listener; that
+  // is exactly why this only needs to cover the things that are plain
+  // animated Views rather than Modals.
+  //
+  // Precedence runs from the top layer down, matching the render order at
+  // the bottom of this file: the side menu is drawn over the game screens,
+  // which are drawn over the page stack. Returning false — on 'home' with
+  // nothing open — is what still lets Back exit the app the normal way,
+  // rather than trapping the user inside it.
+  const gameOverlays = [
+    [sudokuOpen, setSudokuOpen],
+    [matchsticksOpen, setMatchsticksOpen],
+    [vedicMathsOpen, setVedicMathsOpen],
+    [memoryCardsOpen, setMemoryCardsOpen],
+    [wordScrambleOpen, setWordScrambleOpen],
+    [patternFlashOpen, setPatternFlashOpen],
+  ];
+  const handleHardwareBack = () => {
+    if (menuOpen) {
+      setMenuOpen(false);
+      return true;
+    }
+    const openOverlay = gameOverlays.find(([isOpen]) => isOpen);
+    if (openOverlay) {
+      // Same path the game's own back chevron takes (onClose) — none of
+      // them confirm before quitting, so there is nothing extra to run.
+      openOverlay[1](false);
+      return true;
+    }
+    if (pageStack.length > 1) {
+      goBack();
+      return true;
+    }
+    return false;
+  };
+  // Held in a ref for the same reason navigateToRef below is: the listener
+  // is subscribed exactly once for the component's lifetime and always
+  // calls the current handler, instead of being torn down and re-added
+  // every time any of the eight pieces of state it reads changes.
+  const handleHardwareBackRef = useRef(handleHardwareBack);
+  handleHardwareBackRef.current = handleHardwareBack;
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () =>
+      handleHardwareBackRef.current()
+    );
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => () => clearTimeout(transitionTimeout.current), []);
 

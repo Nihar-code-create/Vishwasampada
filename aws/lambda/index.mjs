@@ -243,7 +243,15 @@ async function getUserProfile(userId, targetId) {
     ? await getSignedUrl(s3, new GetObjectCommand({ Bucket: GALLERY_BUCKET, Key: row.pfp_key }), { expiresIn: 3600 })
     : null;
 
-  const canSeeFull = row.is_public || targetId === userId || (await isAdmin(userId));
+  // Making a profile "public" was never meant to publish a phone number,
+  // but this used to hand `mobileNumber` to any signed-in viewer — and
+  // is_public defaults to true, so that was everyone's number by default.
+  // Only the owner and mods see it now; the public/private switch still
+  // governs the rest.
+  const isSelf = targetId === userId;
+  const isMod = await isAdmin(userId);
+  const canSeeContact = isSelf || isMod;
+  const canSeeFull = row.is_public || canSeeContact;
   if (!canSeeFull) {
     return json(200, { profile: { id: row.id, fullName: row.full_name, pfpNumber: row.pfp_number, pfpUrl, isPublic: false } });
   }
@@ -253,7 +261,7 @@ async function getUserProfile(userId, targetId) {
       fullName: row.full_name,
       pfpNumber: row.pfp_number,
       pfpUrl,
-      mobileNumber: row.mobile_number,
+      mobileNumber: canSeeContact ? row.mobile_number : null,
       country: row.country,
       state: row.state,
       city: row.city,
@@ -455,25 +463,49 @@ async function listAdminUsers(userId, qs) {
   if (!(await canBrowseUsers(userId))) return json(403, { error: 'Forbidden' });
   const mod = await isAdmin(userId);
   const search = (qs?.query || '').trim();
+  // Searching by email is mod-only: for everyone else it would be an
+  // account-enumeration oracle ("is this address registered?") against a
+  // field they are not even allowed to read back.
+  const matchClause = mod
+    ? 'p.full_name ilike :q or u.email ilike :q or p.username ilike :q'
+    : 'p.full_name ilike :q or p.username ilike :q';
+  const columns = `u.id, u.email, p.full_name, p.username, p.role, p.pfp_number, p.pfp_key, p.mobile_number,
+                   p.country, p.state, p.city, p.is_public, p.blocked, p.suspended_until`;
   const { rows } = search
     ? await query(
-        `select u.id, u.email, p.full_name, p.username, p.role, p.pfp_number, p.pfp_key, p.mobile_number, p.country, p.state, p.city,
-                p.blocked, p.suspended_until
+        `select ${columns}
          from users u join profiles p on p.id = u.id
-         where p.full_name ilike :q or u.email ilike :q or p.username ilike :q
+         where ${matchClause}
          order by p.full_name asc limit 500`,
         { q: `%${search}%` }
       )
     : await query(
-        `select u.id, u.email, p.full_name, p.username, p.role, p.pfp_number, p.pfp_key, p.mobile_number, p.country, p.state, p.city,
-                p.blocked, p.suspended_until
+        `select ${columns}
          from users u join profiles p on p.id = u.id
          order by p.full_name asc limit 500`
       );
-  // Email addresses are only for mods — everyone else browsing the
-  // directory (see canBrowseUsers) identifies people by username instead,
-  // so non-mod callers never even receive the email field over the wire.
-  const scrubbed = mod ? rows : rows.map((r) => ({ ...r, email: null }));
+  // What a non-mod is allowed to take away from the directory. Previously
+  // only `email` was withheld, which meant any signed-in account — the
+  // default role is 'member', so in practice every account — could page
+  // through 500 rows of other people's phone numbers and home cities. That
+  // is an unauthorised disclosure of personal contact data under Play's
+  // User Data policy, and it leaked regardless of the profile-visibility
+  // toggle the Account page offers.
+  //
+  // Now: mobile numbers never leave the server for anyone but a mod (no
+  // feature in the app needs another member's phone number), and the
+  // coarse location fields follow the same `is_public` switch that
+  // getUserProfile already honours, instead of ignoring it.
+  const scrubbed = mod
+    ? rows
+    : rows.map(({ is_public, ...r }) => ({
+        ...r,
+        email: null,
+        mobile_number: null,
+        country: is_public ? r.country : null,
+        state: is_public ? r.state : null,
+        city: is_public ? r.city : null,
+      }));
   return json(200, { users: await withPfpUrls(scrubbed) });
 }
 
@@ -756,6 +788,74 @@ async function listSuggestions(userId) {
     { userId }
   );
   return json(200, { suggestions: rows });
+}
+
+// ---- content reports ----------------------------------------------
+//
+// The in-app "report this" channel behind ReportContentDialog. Play's
+// generative-AI policy requires an in-app way to flag offensive
+// AI-generated output (the Career Planner renders whatever Gemini
+// returns), and its user-generated-content rules expect the same for
+// profiles one user can see of another. Both land here.
+//
+// Modelled on suggestions above: mods see everything until they
+// personally clear it, and clearing never deletes the row.
+
+const REPORT_SUBJECT_TYPES = ['career_plan', 'user'];
+const REPORT_REASONS = ['offensive', 'harmful', 'inaccurate', 'spam', 'other'];
+const REPORT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function createReport(userId, body) {
+  const subjectType = String(body.subjectType || '').trim();
+  if (!REPORT_SUBJECT_TYPES.includes(subjectType)) {
+    return json(400, { error: 'Unknown report subject' });
+  }
+  const reason = String(body.reason || '').trim();
+  if (!REPORT_REASONS.includes(reason)) {
+    return json(400, { error: 'Please choose a reason for this report' });
+  }
+  // subject_id is a uuid column, so anything that is not one has to
+  // become null rather than be handed to the Data API as a bad cast.
+  // A report with no id is still worth keeping: the excerpt below is
+  // what a mod actually reads.
+  const rawSubjectId = String(body.subjectId || '').trim();
+  const subjectId = REPORT_UUID_RE.test(rawSubjectId) ? rawSubjectId : null;
+  const details = String(body.details || '').trim().slice(0, 2000) || null;
+  const subjectExcerpt = String(body.subjectExcerpt || '').trim().slice(0, 4000) || null;
+
+  await query(
+    `insert into content_reports (reporter_id, subject_type, subject_id, reason, details, subject_excerpt)
+     values (:reporterId, :subjectType, :subjectId, :reason, :details, :subjectExcerpt)`,
+    { reporterId: userId, subjectType, subjectId, reason, details, subjectExcerpt }
+  );
+  return json(201, { ok: true });
+}
+
+async function listReports(userId) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const { rows } = await query(
+    `select r.id, r.subject_type, r.subject_id, r.reason, r.details, r.subject_excerpt, r.created_at,
+            p.full_name
+     from content_reports r
+     join profiles p on p.id = r.reporter_id
+     where not exists (
+       select 1 from content_report_clears x where x.report_id = r.id and x.user_id = :userId
+     )
+     order by r.created_at desc
+     limit 200`,
+    { userId }
+  );
+  return json(200, { reports: rows });
+}
+
+async function clearReport(userId, id) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  await query(
+    `insert into content_report_clears (report_id, user_id) values (:id, :userId)
+     on conflict (report_id, user_id) do nothing`,
+    { id, userId }
+  );
+  return json(200, { ok: true });
 }
 
 async function clearSuggestion(userId, id) {
@@ -6116,6 +6216,11 @@ export const handler = async (event) => {
     if (path === '/suggestions' && method === 'POST') return await createSuggestion(userId, body);
     m = path.match(/^\/suggestions\/([^/]+)\/clear$/);
     if (m && method === 'POST') return await clearSuggestion(userId, m[1]);
+
+    if (path === '/reports' && method === 'POST') return await createReport(userId, body);
+    if (path === '/admin/reports' && method === 'GET') return await listReports(userId);
+    m = path.match(/^\/admin\/reports\/([^/]+)\/clear$/);
+    if (m && method === 'POST') return await clearReport(userId, m[1]);
 
     if (path === '/account/delete' && method === 'POST') return await deleteAccount(userId, email, body.password);
     if (path === '/account/change-password' && method === 'POST') return await changePassword(email, body);

@@ -21,7 +21,7 @@ import {
   cancelAll,
   computeSchedule,
   getSettings,
-  requestExactAlarmPermission,
+  requestFullScreenIntentAccess,
   requestNotificationPermission,
   saveSettings,
   syncAlarmSoundToNative,
@@ -86,19 +86,21 @@ export default function WaterReminderDialog({ visible, onClose }) {
     setView('wizardTime');
   };
 
-  // Android 12+ needs a separate trip to system settings to allow exact-
-  // time alarms (see requestExactAlarmPermission) — asked once, with a
-  // plain-language reason first since jumping straight to a settings
-  // screen with no context reads as broken.
-  const promptExactAlarmPermission = () => {
-    if (Platform.OS !== 'android' || settings.exactAlarmPromptShown) {
+  // Resolves once the user has either been taken to the settings screen or
+  // declined. Never blocks enabling reminders - the alarm works either
+  // way, just less dramatically.
+  const promptFullScreenAccess = () => {
+    if (Platform.OS !== 'android' || settings.fullScreenPromptShown) {
       return Promise.resolve();
     }
     return new Promise((resolve) => {
       Alert.alert(
-        'One more permission',
-        'So your water alarm rings right on time, allow "Alarms & reminders" access for Vishwasampada on the next screen.',
-        [{ text: 'Continue', onPress: () => requestExactAlarmPermission().then(resolve) }],
+        'Let the alarm show full screen',
+        'Android needs one extra permission for your water alarm to take over the lock screen instead of appearing as a banner. You can turn it on for Vishwasampada on the next screen.',
+        [
+          { text: 'Not now', style: 'cancel', onPress: () => resolve() },
+          { text: 'Continue', onPress: () => requestFullScreenIntentAccess().then(() => resolve()) },
+        ],
         { cancelable: false }
       );
     });
@@ -115,13 +117,21 @@ export default function WaterReminderDialog({ visible, onClose }) {
       return;
     }
 
-    await promptExactAlarmPermission();
+    // No exact-alarm trip to system Settings any more: the app no longer
+    // requests SCHEDULE_EXACT_ALARM at all (see lib/waterReminders.js),
+    // so there would be nothing on that screen to grant.
+    //
+    // Full-screen access is different, and is still worth one ask: without
+    // it the alarm rings as an ordinary heads-up notification instead of
+    // taking over the lock screen. Asked once, with the reason first,
+    // since landing on a bare settings screen reads as a bug.
+    await promptFullScreenAccess();
 
     const next = {
       ...settings,
       onboarded: true,
       enabled: true,
-      exactAlarmPromptShown: true,
+      fullScreenPromptShown: true,
       wakeHour: wake.hour,
       wakeMinute: wake.minute,
       sleepHour: sleep.hour,
@@ -327,18 +337,20 @@ export default function WaterReminderDialog({ visible, onClose }) {
                       <Text style={styles.editLinkText}>Edit</Text>
                     </Pressable>
 
+                    {/* Still reachable after the one-time prompt, for
+                        anyone who declined then or revoked it later. */}
                     {Platform.OS === 'android' && (
                       <Pressable
                         style={styles.editLink}
                         onPress={async () => {
-                          await requestExactAlarmPermission();
-                          const updated = { ...settings, exactAlarmPromptShown: true };
+                          await requestFullScreenIntentAccess();
+                          const updated = { ...settings, fullScreenPromptShown: true };
                           setSettings(updated);
                           await saveSettings(updated);
                         }}
                       >
-                        <Ionicons name="alarm-outline" size={14} color={COLORS.textAccent} />
-                        <Text style={styles.editLinkText}>Alarm permission</Text>
+                        <Ionicons name="phone-portrait-outline" size={14} color={COLORS.textAccent} />
+                        <Text style={styles.editLinkText}>Full-screen alarm</Text>
                       </Pressable>
                     )}
                   </View>

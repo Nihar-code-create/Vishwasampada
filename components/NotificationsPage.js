@@ -14,6 +14,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationsContext';
 import { clearConsultRequest, fetchConsultRequests } from '../lib/consultRequests';
 import { fetchSuggestions } from '../lib/suggestions';
+import { clearReport, fetchReports, reportReasonLabel } from '../lib/reports';
 
 function toRequestView(r) {
   return {
@@ -45,6 +46,10 @@ export default function NotificationsPage() {
   const canHandleRequests = isAdmin || isTeamMember;
   const isCapTutor = profile?.role?.trim().toLowerCase() === 'cap_tutor';
   const canSeeSuggestions = isAdmin || isCapTutor;
+  // Mod-only, deliberately narrower than suggestions: a report carries
+  // an excerpt of the reported content, which CAP educators have no need
+  // to see.
+  const canSeeReports = isAdmin;
   const [tab, setTab] = useState('inbox');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingNotification, setEditingNotification] = useState(null);
@@ -60,9 +65,13 @@ export default function NotificationsPage() {
   const [suggestions, setSuggestions] = useState([]);
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
 
+  const [reports, setReports] = useState([]);
+  const [reportsLoading, setReportsLoading] = useState(false);
+
   const showingSent = isAdmin && tab === 'sent';
   const showingRequests = canHandleRequests && tab === 'requests';
   const showingSuggestions = canSeeSuggestions && tab === 'suggestions';
+  const showingReports = canSeeReports && tab === 'reports';
   const visibleNotifications = showingSent ? sentNotifications : notifications;
 
   useEffect(() => {
@@ -110,6 +119,21 @@ export default function NotificationsPage() {
     };
   }, [showingSuggestions]);
 
+  useEffect(() => {
+    if (!showingReports) return;
+    let cancelled = false;
+    setReportsLoading(true);
+    fetchReports().then(({ reports: list, error }) => {
+      if (cancelled) return;
+      setReports(list);
+      setReportsLoading(false);
+      if (error) setActionError(error.message || 'Could not load reports.');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showingReports]);
+
   if (!user) {
     return <SignInPrompt message="Sign in to see your notifications." />;
   }
@@ -129,6 +153,16 @@ export default function NotificationsPage() {
     if (error) setActionError(error.message || 'Could not delete that notification.');
   };
 
+  const handleClearReport = async (id) => {
+    setActionError('');
+    const { error } = await clearReport(id);
+    if (error) {
+      setActionError(error.message || 'Could not clear that report.');
+      return;
+    }
+    setReports((prev) => prev.filter((r) => r.id !== id));
+  };
+
   const handleClearRequest = async (id) => {
     setActionError('');
     const { error } = await clearConsultRequest(id);
@@ -142,7 +176,7 @@ export default function NotificationsPage() {
 
   return (
     <View style={styles.container}>
-      {(canHandleRequests || canSeeSuggestions) && (
+      {(canHandleRequests || canSeeSuggestions || canSeeReports) && (
         <View style={styles.tabRow}>
           <Pressable style={styles.tabButtonWrap} onPress={() => setTab('inbox')}>
             <GlassSurface
@@ -192,10 +226,24 @@ export default function NotificationsPage() {
               </GlassSurface>
             </Pressable>
           )}
+          {canSeeReports && (
+            <Pressable style={styles.tabButtonWrap} onPress={() => setTab('reports')}>
+              <GlassSurface
+                radius={10}
+                intensity={40}
+                overlayOpacity={tab === 'reports' ? 0.6 : 0.28}
+                contentStyle={styles.tabButton}
+              >
+                <Text style={[styles.tabButtonText, tab === 'reports' && styles.tabButtonTextActive]}>
+                  Reports
+                </Text>
+              </GlassSurface>
+            </Pressable>
+          )}
         </View>
       )}
 
-      {isAdmin && !showingRequests && !showingSuggestions && (
+      {isAdmin && !showingRequests && !showingSuggestions && !showingReports && (
         <View style={styles.adminToolbar}>
           <Pressable onPress={() => setDialogOpen(true)} style={styles.toolbarButtonWrap}>
             <GlassSurface radius={10} intensity={40} contentStyle={styles.toolbarButton}>
@@ -224,7 +272,52 @@ export default function NotificationsPage() {
         </View>
       )}
 
-      {showingSuggestions ? (
+      {showingReports ? (
+        <>
+          {reportsLoading && <ActivityIndicator style={styles.loading} />}
+
+          {!reportsLoading && reports.length === 0 && (
+            <Text style={styles.empty}>No reports right now.</Text>
+          )}
+
+          {!reportsLoading && reports.length > 0 && (
+            <View style={styles.list}>
+              {reports.map((r) => (
+                <GlassSurface key={r.id} radius={16} intensity={40} contentStyle={styles.card}>
+                  <View style={styles.reportHeader}>
+                    <Text style={styles.reportBadge}>
+                      {r.subject_type === 'career_plan' ? 'AI plan' : 'User'}
+                    </Text>
+                    <Text style={styles.reportReason}>{reportReasonLabel(r.reason)}</Text>
+                  </View>
+
+                  {!!r.details && <Text style={styles.message}>{r.details}</Text>}
+
+                  {!!r.subject_excerpt && (
+                    <Text style={styles.reportExcerpt} numberOfLines={10}>
+                      {r.subject_excerpt}
+                    </Text>
+                  )}
+
+                  <View style={styles.cardFooter}>
+                    <Text style={styles.toLine}>Reported by {r.full_name || 'Unnamed user'}</Text>
+                    <Text style={styles.time}>{timeAgo(r.created_at)}</Text>
+                  </View>
+
+                  <Pressable
+                    onPress={() => handleClearReport(r.id)}
+                    hitSlop={8}
+                    style={styles.reportClearButton}
+                  >
+                    <Ionicons name="checkmark-done-outline" size={15} color="rgba(0,0,0,0.55)" />
+                    <Text style={styles.reportClearText}>Mark reviewed</Text>
+                  </Pressable>
+                </GlassSurface>
+              ))}
+            </View>
+          )}
+        </>
+      ) : showingSuggestions ? (
         <>
           {suggestionsLoading && <ActivityIndicator style={styles.loading} />}
 
@@ -343,6 +436,52 @@ export default function NotificationsPage() {
 }
 
 const styles = StyleSheet.create({
+  reportHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  reportBadge: {
+    fontFamily: FONTS.semiBold,
+    fontSize: 10,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+    color: COLORS.textPrimary,
+    backgroundColor: 'rgba(0,0,0,0.08)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 7,
+    overflow: 'hidden',
+  },
+  reportReason: {
+    flex: 1,
+    fontFamily: FONTS.semiBold,
+    fontSize: 12,
+    color: '#b91c1c',
+  },
+  reportExcerpt: {
+    fontFamily: FONTS.regular,
+    fontSize: 11,
+    lineHeight: 16,
+    color: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'rgba(0,0,0,0.04)',
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 8,
+  },
+  reportClearButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    marginTop: 10,
+  },
+  reportClearText: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    color: 'rgba(0,0,0,0.55)',
+  },
   container: {
     gap: 14,
   },
