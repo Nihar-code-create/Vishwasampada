@@ -11,16 +11,34 @@ import java.util.Calendar
 /**
  * Fired by AlarmManager (see WaterAlarmModule.scheduleDailyAlarms) at a
  * water-reminder's scheduled time, even if the app process is completely
- * dead. Starts the foreground service that actually wakes the device/rings,
- * then immediately re-arms itself for the same time tomorrow — AlarmManager
- * alarms are one-shot, so a "daily" reminder is really just this receiver
- * continually rescheduling its own next occurrence.
+ * dead. Rings, then immediately re-arms itself for the same time tomorrow —
+ * AlarmManager alarms are one-shot, so a "daily" reminder is really just
+ * this receiver continually rescheduling its own next occurrence.
+ *
+ * Also handles the notification's two buttons, Snooze and Stop. Both arrive
+ * here as broadcasts rather than going through an Activity or JS, which is
+ * what makes them work no matter what state the app is in — killed, locked
+ * out, or never opened since boot.
  */
 class WaterAlarmReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
-    if (intent.action == ACTION_STOP) {
-      WaterAlarmService.stop(context)
-      return
+    when (intent.action) {
+      ACTION_STOP -> {
+        WaterAlarmService.stop(context)
+        // The service cancels its own notification on the way down, but on
+        // the no-service path there is nobody else to clear it.
+        WaterAlarmNotifier.cancel(context)
+        // Stop means "not again until tomorrow", so any snooze still
+        // pending from an earlier tap on this same alarm goes with it.
+        cancel(context, SNOOZE_ID)
+        return
+      }
+      ACTION_SNOOZE -> {
+        WaterAlarmService.stop(context)
+        WaterAlarmNotifier.cancel(context)
+        scheduleSnooze(context, intent.getIntExtra(EXTRA_AMOUNT_ML, 0))
+        return
+      }
     }
 
     val id = intent.getIntExtra(EXTRA_ID, -1)
@@ -29,20 +47,37 @@ class WaterAlarmReceiver : BroadcastReceiver() {
     val amountMl = intent.getIntExtra(EXTRA_AMOUNT_ML, 0)
     if (id < 0 || hour < 0 || minute < 0) return
 
-    WaterAlarmService.start(context, amountMl)
-
+    // Re-arm first, so tomorrow's reminder survives anything that goes
+    // wrong while ringing today's. A snooze fires under SNOOZE_ID, which is
+    // deliberately not a stored slot, so it rings once and stops there.
     if (WaterAlarmStore.contains(context, id)) {
       scheduleNext(context, id, hour, minute, amountMl)
+    }
+
+    // Android 12+ refuses a background foreground-service start unless the
+    // alarm was an exact one, which this app's alarms are not. When that
+    // refusal happens - the normal case - ring straight from here instead,
+    // which is never restricted. See WaterAlarmNotifier for the full story.
+    if (!WaterAlarmService.start(context, amountMl)) {
+      WaterAlarmNotifier.postSounding(context, amountMl)
     }
   }
 
   companion object {
     const val ACTION_FIRE = "WATER_ALARM_FIRE"
     const val ACTION_STOP = "WATER_ALARM_STOP"
+    const val ACTION_SNOOZE = "WATER_ALARM_SNOOZE"
     const val EXTRA_ID = "id"
     const val EXTRA_HOUR = "hour"
     const val EXTRA_MINUTE = "minute"
     const val EXTRA_AMOUNT_ML = "amountMl"
+
+    const val SNOOZE_MINUTES = 5
+
+    // Daily slots are indexed 0..19 (one per reminder, see computeSchedule).
+    // A snooze deliberately sits outside that range so WaterAlarmStore
+    // .contains() returns false for it and it never becomes a daily alarm.
+    const val SNOOZE_ID = 9100
 
     fun nextTriggerMillis(hour: Int, minute: Int): Long {
       val cal = Calendar.getInstance()
@@ -88,7 +123,7 @@ class WaterAlarmReceiver : BroadcastReceiver() {
     // function is alarms/calendars, which a water reminder inside an
     // education app is not), the app no longer holds that permission at
     // all — so on API 31+ this is now always false, and the inexact
-    // branch in scheduleNext below is the only one that ever runs.
+    // branch in setAlarm below is the only one that ever runs.
     //
     // The exact branch is kept, guarded, rather than deleted: it costs
     // nothing and is what would take effect again if the permission were
@@ -101,15 +136,12 @@ class WaterAlarmReceiver : BroadcastReceiver() {
       return alarmManager.canScheduleExactAlarms()
     }
 
-    fun scheduleNext(context: Context, id: Int, hour: Int, minute: Int, amountMl: Int) {
+    private fun setAlarm(context: Context, triggerAt: Long, operation: PendingIntent) {
       val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-      val triggerAt = nextTriggerMillis(hour, minute)
-      val operation = firePendingIntent(context, id, hour, minute, amountMl)
 
       // Without exact-alarm access, degrade to an inexact wake-up instead
       // of not scheduling at all: the reminder still fires, just within
-      // Doze's batching window rather than on the exact minute. This is
-      // what lib/waterReminders.js's comment already claimed happened.
+      // Doze's batching window rather than on the exact minute.
       if (!canScheduleExact(context)) {
         alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, operation)
         return
@@ -125,6 +157,30 @@ class WaterAlarmReceiver : BroadcastReceiver() {
       } catch (e: SecurityException) {
         alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, operation)
       }
+    }
+
+    fun scheduleNext(context: Context, id: Int, hour: Int, minute: Int, amountMl: Int) {
+      setAlarm(
+        context,
+        nextTriggerMillis(hour, minute),
+        firePendingIntent(context, id, hour, minute, amountMl)
+      )
+    }
+
+    fun scheduleSnooze(context: Context, amountMl: Int) {
+      val triggerAt = System.currentTimeMillis() + SNOOZE_MINUTES * 60_000L
+      val cal = Calendar.getInstance().apply { timeInMillis = triggerAt }
+      setAlarm(
+        context,
+        triggerAt,
+        firePendingIntent(
+          context,
+          SNOOZE_ID,
+          cal.get(Calendar.HOUR_OF_DAY),
+          cal.get(Calendar.MINUTE),
+          amountMl
+        )
+      )
     }
 
     fun cancel(context: Context, id: Int) {

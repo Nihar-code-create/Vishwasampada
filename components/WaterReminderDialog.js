@@ -159,7 +159,8 @@ export default function WaterReminderDialog({ visible, onClose }) {
         setError(cancelError.message);
         return;
       }
-      setSettings({ ...updated, enabled: false });
+      // cancelAll persists enabled: false itself now.
+      setSettings(updated);
     } else {
       const { granted, error: permError } = await requestNotificationPermission();
       if (permError && !granted) {

@@ -12,6 +12,7 @@ const NATIVE_PACKAGE_SUFFIX = 'wateralarm';
 const SOURCE_DIR = path.join(__dirname, 'android');
 const KOTLIN_FILES = [
   'WaterAlarmStore.kt',
+  'WaterAlarmNotifier.kt',
   'WaterAlarmReceiver.kt',
   'WaterAlarmBootReceiver.kt',
   'WaterAlarmService.kt',

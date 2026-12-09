@@ -29,9 +29,18 @@ module.exports = function withScopedLegacyStorage(config) {
         entry.$['android:maxSdkVersion'] = maxSdkVersion;
         // A dependency's own manifest declares these without a cap, and the
         // merger keeps the widest value unless told which one wins.
-        entry.$['tools:replace'] = entry.$['tools:replace']
-          ? `${entry.$['tools:replace']},android:maxSdkVersion`
-          : 'android:maxSdkVersion';
+        //
+        // Deduped because this mod is not guaranteed to run against a fresh
+        // manifest: `expo prebuild` without --clean re-applies it over the
+        // previous output, and a plain append produced
+        // tools:replace="android:maxSdkVersion,android:maxSdkVersion",
+        // which fails the merger outright with "Multiple entries with same
+        // key: android:maxSdkVersion=REPLACE".
+        const replacing = new Set(
+          (entry.$['tools:replace'] || '').split(',').map((s) => s.trim()).filter(Boolean)
+        );
+        replacing.add('android:maxSdkVersion');
+        entry.$['tools:replace'] = [...replacing].join(',');
       }
     }
 
