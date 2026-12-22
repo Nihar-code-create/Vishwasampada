@@ -80,7 +80,7 @@ export default function DeployQuotationDialog({ visible, onClose, onDeployed }) 
             <TextInput
               style={styles.input}
               placeholder="Write your quotation..."
-              placeholderTextColor="rgba(0,0,0,0.4)"
+              placeholderTextColor="rgba(255,255,255,0.35)"
               value={quoteText}
               onChangeText={(text) => setQuoteText(text.slice(0, MAX_LENGTH))}
               multiline
@@ -121,7 +121,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -140,15 +139,15 @@ const styles = StyleSheet.create({
   warning: {
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: COLORS.crimson,
+    color: COLORS.grey100,
     marginBottom: 14,
   },
   input: {
     minHeight: 100,
     borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: COLORS.glassBorder2,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontFamily: FONTS.regular,
@@ -161,12 +160,12 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-end',
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.4)',
+    color: COLORS.grey500,
   },
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginTop: 6,
   },
   deployButton: {

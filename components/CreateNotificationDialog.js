@@ -182,7 +182,7 @@ export default function CreateNotificationDialog({ visible, onClose }) {
             <TextInput
               style={styles.messageInput}
               placeholder="Write the notification..."
-              placeholderTextColor="rgba(0,0,0,0.4)"
+              placeholderTextColor="rgba(255,255,255,0.35)"
               value={message}
               onChangeText={setMessage}
               multiline
@@ -202,7 +202,7 @@ export default function CreateNotificationDialog({ visible, onClose }) {
                   {recipient.full_name || 'Unnamed user'}
                 </Text>
               </View>
-              <Ionicons name={pickerOpen ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
+              <Ionicons name={pickerOpen ? 'chevron-up' : 'chevron-down'} size={16} color={COLORS.grey500} />
             </Pressable>
 
             {pickerOpen && (
@@ -210,7 +210,7 @@ export default function CreateNotificationDialog({ visible, onClose }) {
                 <TextInput
                   style={styles.searchInput}
                   placeholder="Search users..."
-                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  placeholderTextColor="rgba(255,255,255,0.35)"
                   value={search}
                   onChangeText={setSearch}
                   autoCapitalize="none"
@@ -257,7 +257,7 @@ export default function CreateNotificationDialog({ visible, onClose }) {
                       {school.name}
                     </Text>
                   </View>
-                  <Ionicons name={schoolPickerOpen ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
+                  <Ionicons name={schoolPickerOpen ? 'chevron-up' : 'chevron-down'} size={16} color={COLORS.grey500} />
                 </Pressable>
 
                 {schoolPickerOpen && (
@@ -265,7 +265,7 @@ export default function CreateNotificationDialog({ visible, onClose }) {
                     <TextInput
                       style={styles.searchInput}
                       placeholder="Search schools..."
-                      placeholderTextColor="rgba(0,0,0,0.4)"
+                      placeholderTextColor="rgba(255,255,255,0.35)"
                       value={schoolSearch}
                       onChangeText={setSchoolSearch}
                       autoCapitalize="none"
@@ -344,7 +344,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -363,9 +362,9 @@ const styles = StyleSheet.create({
   messageInput: {
     minHeight: 90,
     borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: COLORS.glassBorder2,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontFamily: FONTS.regular,
@@ -379,7 +378,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 6,
   },
   toRow: {
@@ -388,9 +387,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: COLORS.glassBorder2,
     paddingHorizontal: 14,
   },
   toRowIdentity: {
@@ -409,17 +408,17 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.08)',
+    backgroundColor: COLORS.glassTop,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pickerPanel: {
     marginTop: 8,
     borderRadius: 14,
-    backgroundColor: '#ffffff',
+    backgroundColor: COLORS.bgElevated2,
     overflow: 'hidden',
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: COLORS.glassBorder2,
   },
   searchInput: {
     height: 40,
@@ -427,9 +426,9 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 13,
     color: COLORS.textPrimary,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderBottomWidth: 1.5,
-    borderBottomColor: 'rgba(0,0,0,0.18)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   pickerList: {
     maxHeight: 180,
@@ -441,7 +440,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   pickerRowText: {
     flex: 1,
@@ -456,7 +455,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
   pickerLoading: {
     marginVertical: 12,
@@ -466,12 +465,12 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginTop: 12,
   },
   sendButton: {

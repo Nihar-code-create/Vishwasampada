@@ -83,7 +83,7 @@ function ArrangeRow({ service, index, count, positions, draggingId, onDragStateC
         </Text>
         <GestureDetector gesture={pan}>
           <View style={styles.handle} hitSlop={10}>
-            <Ionicons name="reorder-three-outline" size={22} color="rgba(0,0,0,0.45)" />
+            <Ionicons name="reorder-three-outline" size={22} color={COLORS.grey500} />
           </View>
         </GestureDetector>
       </View>
@@ -194,7 +194,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 400,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -213,7 +212,7 @@ const styles = StyleSheet.create({
   hint: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 12,
   },
   list: {
@@ -238,7 +237,7 @@ const styles = StyleSheet.create({
     height: ITEM_HEIGHT - 10,
     paddingHorizontal: 10,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.05)',
+    backgroundColor: COLORS.glassTop,
   },
   rowCover: {
     width: 44,
@@ -263,7 +262,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginTop: 10,
   },
   footer: {

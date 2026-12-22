@@ -210,7 +210,7 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
               <TextInput
                 style={styles.input}
                 placeholder="Title"
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor={COLORS.grey500}
                 value={title}
                 onChangeText={setTitle}
                 onFocus={() => { setLanguageOpen(false); setCategoryOpen(false); }}
@@ -219,7 +219,7 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
               <TextInput
                 style={[styles.input, styles.multiline]}
                 placeholder="Description"
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor={COLORS.grey500}
                 multiline
                 value={description}
                 onChangeText={setDescription}
@@ -232,7 +232,7 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
                     <Text style={language ? styles.languageValue : styles.languagePlaceholder}>
                       {language || 'Language'}
                     </Text>
-                    <Ionicons name={languageOpen ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
+                    <Ionicons name={languageOpen ? 'chevron-up' : 'chevron-down'} size={16} color={COLORS.grey500} />
                   </View>
                 </Pressable>
                 {languageOpen && (
@@ -259,7 +259,7 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
                 <TextInput
                   style={styles.input}
                   placeholder="Category (e.g. Educational, Motivational, Story)"
-                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  placeholderTextColor={COLORS.grey500}
                   value={category}
                   onChangeText={(text) => {
                     setCategory(text);
@@ -317,7 +317,7 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
                 <TextInput
                   style={styles.input}
                   placeholder="Price (₹)"
-                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  placeholderTextColor={COLORS.grey500}
                   keyboardType="decimal-pad"
                   value={price}
                   onChangeText={setPrice}
@@ -344,7 +344,7 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
               {video.kind === 'course' && (
                 <>
                   <Text style={styles.sectionLabel}>Videos in this course</Text>
-                  {clipsLoading && <ActivityIndicator style={styles.clipsLoading} color={COLORS.textAccent} />}
+                  {clipsLoading && <ActivityIndicator style={styles.clipsLoading} color={COLORS.grey300} />}
                   {!clipsLoading &&
                     clips.map((clip, index) => (
                       <View key={clip.id} style={styles.clipRow}>
@@ -358,7 +358,7 @@ export default function VideoEditDialog({ visible, video, onClose, onSaved }) {
                           value={clip.title}
                           onChangeText={(text) => renameClip(clip.id, text)}
                           placeholder={`Part ${index + 1}`}
-                          placeholderTextColor="rgba(0,0,0,0.4)"
+                          placeholderTextColor={COLORS.grey500}
                         />
                       </View>
                     ))}
@@ -402,7 +402,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -424,7 +423,7 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontFamily: FONTS.regular,
@@ -452,13 +451,13 @@ const styles = StyleSheet.create({
   languagePlaceholder: {
     fontFamily: FONTS.regular,
     fontSize: 14,
-    color: 'rgba(0,0,0,0.4)',
+    color: COLORS.grey500,
   },
   suggestions: {
     marginTop: 4,
     marginBottom: 10,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: COLORS.bgElevated2,
     overflow: 'hidden',
   },
   languageList: {
@@ -468,7 +467,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   suggestionText: {
     fontFamily: FONTS.regular,
@@ -477,7 +476,7 @@ const styles = StyleSheet.create({
   },
   tabs: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     borderRadius: 12,
     padding: 4,
     marginBottom: 10,
@@ -491,7 +490,7 @@ const styles = StyleSheet.create({
   tabText: {
     fontFamily: FONTS.semiBold,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   tabTextActive: {
     color: COLORS.textPrimary,
@@ -502,7 +501,7 @@ const styles = StyleSheet.create({
     gap: 10,
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.15)',
+    borderColor: COLORS.glassBorder2,
     borderStyle: 'dashed',
     paddingHorizontal: 10,
     paddingVertical: 8,
@@ -511,7 +510,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 8,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -529,7 +528,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
   },
   sectionLabel: {
     marginTop: 16,
@@ -538,7 +537,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   clipsLoading: {
     marginVertical: 10,
@@ -549,14 +548,14 @@ const styles = StyleSheet.create({
     gap: 10,
     padding: 8,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     marginBottom: 8,
   },
   clipThumb: {
     width: 40,
     height: 40,
     borderRadius: 8,
-    backgroundColor: 'rgba(0,0,0,0.08)',
+    backgroundColor: COLORS.glassTop,
   },
   clipNameInput: {
     flex: 1,
@@ -571,7 +570,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   saveButton: {

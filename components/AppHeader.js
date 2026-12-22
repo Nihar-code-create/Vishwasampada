@@ -56,7 +56,7 @@ export function HomeGreeting() {
 
       {isAdmin && (
         <Pressable style={styles.giveUpdateButton} onPress={() => setGiveUpdateOpen(true)}>
-          <Ionicons name="cloud-upload-outline" size={16} color={COLORS.ink} />
+          <Ionicons name="cloud-upload-outline" size={16} color={COLORS.bg} />
           <Text style={[styles.giveUpdateText, { fontFamily: fonts.semiBold }]} numberOfLines={1}>
             {t('home.giveUpdate')}
           </Text>
@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
   giveUpdateText: {
     fontFamily: FONTS.semiBold,
     fontSize: 12,
-    color: COLORS.ink,
+    color: COLORS.bg,
   },
   nameLine: {
     fontFamily: FONTS.extraBold,

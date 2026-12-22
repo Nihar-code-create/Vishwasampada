@@ -19,6 +19,19 @@ const NOTE_GAP = 12;
 const NOTE_LINE_HEIGHT = 12;
 const TEXT_BOTTOM_PADDING = 16;
 
+// This chart is captured to a PNG by react-native-view-shot, so its canvas
+// stays a plain opaque white card rather than the app's dark glass (see the
+// `captureArea` style below) — it needs its own light-mode ink/grey palette
+// instead of the app's COLORS tokens, which are all tuned for dark
+// backgrounds. Kept grey-scale (no accent hue), matching the rest of the
+// app's text/icon colors — node vs. goal is told apart by fill shade and
+// the goal connector's dashed line, not by color.
+const CHART_INK = '#201e1b';
+const CHART_INK_MUTED = '#6f685f';
+const CHART_LINE = '#9a9389';
+const CHART_NODE_FILL = '#ffffff';
+const CHART_GOAL_FILL = '#f3f1ec';
+
 // Gemini is asked to keep titles/notes short, but nothing stops a reply from
 // drifting long — wrapping defensively here is what actually keeps the
 // rendered chart "error-less" rather than trusting the model's word count.
@@ -182,10 +195,10 @@ export default function FlowChartView({ result }) {
               const toY = next.y;
               return (
                 <G key={`edge-${node.id}`}>
-                  <Line x1={fromX} y1={fromY} x2={fromX} y2={toY - 8} stroke={COLORS.mutedInk} strokeWidth={2} />
+                  <Line x1={fromX} y1={fromY} x2={fromX} y2={toY - 8} stroke={CHART_LINE} strokeWidth={2} />
                   <Polygon
                     points={`${fromX - 5},${toY - 8} ${fromX + 5},${toY - 8} ${fromX},${toY}`}
-                    fill={COLORS.mutedInk}
+                    fill={CHART_LINE}
                   />
                 </G>
               );
@@ -198,7 +211,7 @@ export default function FlowChartView({ result }) {
                 y1={goal.anchorY}
                 x2={goal.x}
                 y2={goal.y + goal.chipHeight / 2}
-                stroke={COLORS.jade}
+                stroke={CHART_LINE}
                 strokeWidth={1.5}
                 strokeDasharray="4,3"
               />
@@ -212,8 +225,8 @@ export default function FlowChartView({ result }) {
                   width={BOX_WIDTH}
                   height={node.boxHeight}
                   rx={14}
-                  fill="#FFF3F6"
-                  stroke={COLORS.crimson}
+                  fill={CHART_NODE_FILL}
+                  stroke={CHART_LINE}
                   strokeWidth={1.5}
                 />
                 {node.titleLines.map((line, i) => (
@@ -223,7 +236,7 @@ export default function FlowChartView({ result }) {
                     y={node.y + 24 + i * 15}
                     fontSize={13}
                     fontWeight="700"
-                    fill={COLORS.textPrimary}
+                    fill={CHART_INK}
                     textAnchor="middle"
                   >
                     {line}
@@ -235,7 +248,7 @@ export default function FlowChartView({ result }) {
                     x={node.x + BOX_WIDTH / 2}
                     y={node.y + 24 + node.titleLines.length * 15 + 12 + i * 12}
                     fontSize={10.5}
-                    fill={COLORS.mutedInk}
+                    fill={CHART_INK_MUTED}
                     textAnchor="middle"
                   >
                     {line}
@@ -252,8 +265,8 @@ export default function FlowChartView({ result }) {
                   width={GOAL_CHIP_WIDTH}
                   height={goal.chipHeight}
                   rx={10}
-                  fill="#E9FBF7"
-                  stroke={COLORS.jade}
+                  fill={CHART_GOAL_FILL}
+                  stroke={CHART_LINE}
                   strokeWidth={1.2}
                 />
                 {goal.titleLines.map((line, i) => (
@@ -263,7 +276,7 @@ export default function FlowChartView({ result }) {
                     y={goal.y + goal.chipHeight / 2 - (goal.titleLines.length - 1) * 6 + i * 12 + 4}
                     fontSize={10}
                     fontWeight="600"
-                    fill={COLORS.jadeInk}
+                    fill={CHART_INK}
                     textAnchor="middle"
                   >
                     {line}
@@ -299,7 +312,7 @@ const styles = StyleSheet.create({
   scrollHintText: {
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
   chartFrame: {
     maxHeight: 420,

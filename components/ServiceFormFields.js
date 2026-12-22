@@ -13,7 +13,7 @@ function Dropdown({ label, options, value, onChange }) {
       <Text style={styles.fieldLabel}>{label}</Text>
       <Pressable style={styles.dropdown} onPress={() => setOpen((v) => !v)}>
         <Text style={styles.dropdownText}>{current.label}</Text>
-        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color={COLORS.grey500} />
       </Pressable>
 
       {open && (
@@ -28,7 +28,7 @@ function Dropdown({ label, options, value, onChange }) {
               }}
             >
               <Text style={styles.dropdownRowText}>{opt.label}</Text>
-              {opt.key === value && <Ionicons name="checkmark" size={16} color={COLORS.textAccent} />}
+              {opt.key === value && <Ionicons name="checkmark" size={16} color={COLORS.grey100} />}
             </Pressable>
           ))}
         </View>
@@ -61,7 +61,7 @@ export default function ServiceFormFields({
           <TextInput
             style={styles.input}
             placeholder={`Paste the ${buttonInfo.urlLabel}`}
-            placeholderTextColor="rgba(0,0,0,0.4)"
+            placeholderTextColor={COLORS.grey500}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
@@ -83,7 +83,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 0.6,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 6,
   },
   dropdown: {
@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
   },
   dropdownText: {
@@ -103,10 +103,10 @@ const styles = StyleSheet.create({
   dropdownPanel: {
     marginTop: 6,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
+    backgroundColor: COLORS.bgElevated2,
     overflow: 'hidden',
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.12)',
+    borderColor: COLORS.glassBorder2,
   },
   dropdownRow: {
     flexDirection: 'row',
@@ -115,7 +115,7 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     paddingHorizontal: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   dropdownRowText: {
     fontFamily: FONTS.medium,
@@ -125,7 +125,7 @@ const styles = StyleSheet.create({
   input: {
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     fontFamily: FONTS.regular,
     fontSize: 14,

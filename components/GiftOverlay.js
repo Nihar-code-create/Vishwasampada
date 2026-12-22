@@ -10,7 +10,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import ScratchCard from './ScratchCard';
-import { FONTS } from '../constants/theme';
+import { COLORS, FONTS } from '../constants/theme';
 import { useGift } from '../contexts/GiftContext';
 
 export default function GiftOverlay() {
@@ -87,6 +87,9 @@ const styles = StyleSheet.create({
   cardWrap: {
     padding: 14,
     borderRadius: 24,
-    backgroundColor: 'rgba(255,255,255,0.9)',
+    overflow: 'hidden',
+    backgroundColor: COLORS.bgElevated2,
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder2,
   },
 });

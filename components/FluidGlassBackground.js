@@ -1,14 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
-import Svg, {
-  Circle,
-  Defs,
-  Path,
-  Pattern,
-  RadialGradient as SvgRadialGradient,
-  Rect,
-  Stop,
-} from 'react-native-svg';
+import Svg, { Line } from 'react-native-svg';
+import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -18,128 +11,126 @@ import Animated, {
 } from 'react-native-reanimated';
 import { COLORS } from '../constants/theme';
 
-// The redesign's saturated field: a crimson/rose radial base, a white kolam
-// line pattern at 13% over it, and three softly-blurred light sources
-// drifting slowly behind the glass tiles — approximated with radial-gradient
-// discs (a real CSS blur filter isn't available on native Views) exactly the
-// way the app's previous FluidBackground did.
-function GlowOrb({ width, height, size, color, startCorner, rangeXFactor, rangeYFactor, durationX, durationY, gradientId }) {
-  const radius = size / 2;
-  const baseLeft = (width - size) / 2;
-  const baseTop = (height - size) / 2;
-  const rangeX = width * rangeXFactor;
-  const rangeY = height * rangeYFactor;
+// Theme v3's "brushed satin" field, matching the website's SatinBackground:
+// a solid near-black base, a near-invisible diagonal grain (a
+// repeating-linear-gradient(104deg, ...) in CSS), a soft sheen rising from
+// the lower-left corner, and one slow accent-coloured glow drifting across
+// the whole thing on its own animated layer.
+//
+// The grain is drawn as individually-positioned <Line> elements rather
+// than an SVG `Pattern`/`patternTransform` or a rotated <G>: both rely on
+// transform-origin semantics that render inconsistently across
+// react-native-svg's different backends (web/Hermes/Android) — in
+// practice the rotation sometimes pivots around the wrong point, leaving
+// the grain visible only in one corner instead of across the whole
+// screen. Pre-computing each line's own (x1,y1)-(x2,y2) in plain screen
+// coordinates has no transform to get wrong: every line is just drawn
+// where it's told to, on every platform.
+//
+// The glow and sheen washes used to be react-native-svg <RadialGradient>
+// fills — on Android, in a production (non-Expo-Go) build, those rendered
+// far more opaque than their stop opacities said (a near-invisible 5%
+// white sheen came out as a solid white wash in the lower-left corner,
+// which is exactly the bug this was rewritten to fix). expo-linear-gradient
+// renders through a completely different native path and is already used
+// everywhere else in this app (every gradient button fill) without that
+// problem, so both washes are now plain LinearGradient Views instead —
+// linear rather than radial, but close enough for a soft ambient wash, and
+// it can't silently turn opaque the way the SVG version did.
+const STRIPE_PERIOD = 5;
+const STRIPE_ANGLE_DEG = 104;
 
-  const tx = useSharedValue(startCorner.x * rangeX);
-  const ty = useSharedValue(startCorner.y * rangeY);
+export default function FluidGlassBackground() {
+  const { width, height } = useWindowDimensions();
+  const diagonal = Math.sqrt(width * width + height * height);
+
+  // CSS gradient-angle convention: 0deg points up, increasing clockwise.
+  // The grain direction vector is (sin θ, -cos θ); each stripe line runs
+  // perpendicular to that, spaced STRIPE_PERIOD apart along it, and is
+  // drawn long enough (the screen's own diagonal) to cross the viewport
+  // at any angle without ever falling short of an edge.
+  const stripeLines = useMemo(() => {
+    const theta = (STRIPE_ANGLE_DEG * Math.PI) / 180;
+    const dx = Math.sin(theta);
+    const dy = -Math.cos(theta);
+    const perpX = -dy;
+    const perpY = dx;
+    const cx = width / 2;
+    const cy = height / 2;
+    const half = diagonal; // overshoot on both ends, well past any corner
+    const count = Math.ceil(diagonal / STRIPE_PERIOD) + 2;
+    const start = -Math.floor(count / 2);
+
+    return Array.from({ length: count }, (_, i) => {
+      const k = (start + i) * STRIPE_PERIOD;
+      const px = cx + dx * k;
+      const py = cy + dy * k;
+      return {
+        x1: px - perpX * half,
+        y1: py - perpY * half,
+        x2: px + perpX * half,
+        y2: py + perpY * half,
+      };
+    });
+  }, [width, height, diagonal]);
+
+  const tx = useSharedValue(width * 0.16);
+  const ty = useSharedValue(height * -0.13);
 
   useEffect(() => {
-    tx.value = startCorner.x * rangeX;
-    ty.value = startCorner.y * rangeY;
+    // Three-leg circuit (top-right -> bottom-left -> a bowed waypoint ->
+    // back) so the drift reads as a slow loop rather than a there-and-back
+    // slide, matching the website's satin-drift keyframes.
     tx.value = withRepeat(
-      withTiming(-startCorner.x * rangeX, { duration: durationX, easing: Easing.inOut(Easing.sin) }),
+      withTiming(width * -0.16, { duration: 15_300, easing: Easing.inOut(Easing.sin) }),
       -1,
       true
     );
     ty.value = withRepeat(
-      withTiming(-startCorner.y * rangeY, { duration: durationY, easing: Easing.inOut(Easing.sin) }),
+      withTiming(height * 0.13, { duration: 15_300, easing: Easing.inOut(Easing.sin) }),
       -1,
       true
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rangeX, rangeY]);
+  }, [width, height]);
 
-  const orbStyle = useAnimatedStyle(() => ({
+  const glowStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: tx.value }, { translateY: ty.value }],
   }));
 
   return (
-    <Animated.View
-      style={[{ position: 'absolute', left: baseLeft, top: baseTop, width: size, height: size }, orbStyle]}
-    >
-      <Svg width={size} height={size}>
-        <Defs>
-          <SvgRadialGradient id={gradientId} cx="50%" cy="50%" r="50%">
-            <Stop offset="0%" stopColor={color} stopOpacity={0.85} />
-            <Stop offset="70%" stopColor={color} stopOpacity={0.35} />
-            <Stop offset="100%" stopColor={color} stopOpacity={0} />
-          </SvgRadialGradient>
-        </Defs>
-        <Circle cx={radius} cy={radius} r={radius} fill={`url(#${gradientId})`} />
-      </Svg>
-    </Animated.View>
-  );
-}
-
-export default function FluidGlassBackground() {
-  const { width, height } = useWindowDimensions();
-
-  return (
     <View style={styles.container} pointerEvents="none">
-      <Svg style={StyleSheet.absoluteFill}>
-        <Defs>
-          <SvgRadialGradient id="field" cx="8%" cy="0%" r="100%">
-            <Stop offset="0%" stopColor={COLORS.rose} />
-            <Stop offset="34%" stopColor={COLORS.crimson} />
-            <Stop offset="68%" stopColor="#A50F44" />
-            <Stop offset="100%" stopColor={COLORS.deepMaroon} />
-          </SvgRadialGradient>
-          <Pattern id="kolam2" width={120} height={120} patternUnits="userSpaceOnUse">
-            <Circle cx={30} cy={30} r={2.2} fill="#fff" opacity={0.13} />
-            <Circle cx={90} cy={30} r={2.2} fill="#fff" opacity={0.13} />
-            <Circle cx={30} cy={90} r={2.2} fill="#fff" opacity={0.13} />
-            <Circle cx={90} cy={90} r={2.2} fill="#fff" opacity={0.13} />
-            <Circle cx={60} cy={60} r={2.2} fill="#fff" opacity={0.13} />
-            <Path d="M30 8 Q52 30 30 52 Q8 30 30 8Z" stroke="#fff" strokeWidth={1} fill="none" opacity={0.13} />
-            <Path d="M90 68 Q112 90 90 112 Q68 90 90 68Z" stroke="#fff" strokeWidth={1} fill="none" opacity={0.13} />
-            <Path d="M60 30 Q60 60 30 60" stroke="#fff" strokeWidth={1} fill="none" opacity={0.13} />
-            <Path d="M60 30 Q60 60 90 60" stroke="#fff" strokeWidth={1} fill="none" opacity={0.13} />
-            <Path d="M60 90 Q60 60 30 60" stroke="#fff" strokeWidth={1} fill="none" opacity={0.13} />
-            <Path d="M60 90 Q60 60 90 60" stroke="#fff" strokeWidth={1} fill="none" opacity={0.13} />
-            <Path d="M0 60 Q15 45 30 60" stroke="#fff" strokeWidth={1} fill="none" opacity={0.13} />
-            <Path d="M90 60 Q105 45 120 60" stroke="#fff" strokeWidth={1} fill="none" opacity={0.13} />
-          </Pattern>
-        </Defs>
-        <Rect width="100%" height="100%" fill="url(#field)" />
-        <Rect width="100%" height="100%" fill="url(#kolam2)" />
-      </Svg>
+      {/* Oversized so it can travel without ever exposing an edge, same as
+          the website isolating this onto its own transform-only layer. */}
+      <Animated.View
+        style={[
+          styles.glow,
+          { width: diagonal * 1.4, height: diagonal * 1.4, left: -diagonal * 0.2, top: -diagonal * 0.2 },
+          glowStyle,
+        ]}
+      >
+        <LinearGradient
+          colors={[COLORS.accentSoft, 'transparent']}
+          start={{ x: 0.5, y: 0.5 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
 
-      <GlowOrb
-        width={width}
-        height={height}
-        size={width * 0.85}
-        color={COLORS.saffron}
-        gradientId="orbSaffron"
-        startCorner={{ x: -1, y: -0.6 }}
-        rangeXFactor={0.3}
-        rangeYFactor={0.18}
-        durationX={16000}
-        durationY={16000}
+      <LinearGradient
+        colors={[COLORS.satinSheen, 'transparent']}
+        start={{ x: 0, y: 1 }}
+        end={{ x: 0.7, y: 0.25 }}
+        style={StyleSheet.absoluteFill}
       />
-      <GlowOrb
-        width={width}
-        height={height}
-        size={width * 0.75}
-        color={COLORS.violet}
-        gradientId="orbViolet"
-        startCorner={{ x: 1, y: -1 }}
-        rangeXFactor={0.26}
-        rangeYFactor={0.16}
-        durationX={20000}
-        durationY={20000}
-      />
-      <GlowOrb
-        width={width}
-        height={height}
-        size={width * 0.65}
-        color={COLORS.jade}
-        gradientId="orbJade"
-        startCorner={{ x: -0.6, y: 1 }}
-        rangeXFactor={0.22}
-        rangeYFactor={0.14}
-        durationX={24000}
-        durationY={24000}
-      />
+
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: COLORS.satinGrainB }]} />
+
+      <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
+        {stripeLines.map((l, i) => (
+          <Line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={COLORS.satinGrainA} strokeWidth={2} />
+        ))}
+      </Svg>
     </View>
   );
 }
@@ -147,7 +138,10 @@ export default function FluidGlassBackground() {
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: COLORS.deepMaroon,
+    backgroundColor: COLORS.bg,
     overflow: 'hidden',
+  },
+  glow: {
+    position: 'absolute',
   },
 });

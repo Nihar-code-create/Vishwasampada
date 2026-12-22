@@ -11,7 +11,7 @@ export default function SignInPrompt({ message }) {
 
   return (
     <GlassSurface radius={22} intensity={45} contentStyle={styles.card}>
-      <Ionicons name="lock-closed-outline" size={26} color="rgba(0,0,0,0.45)" />
+      <Ionicons name="lock-closed-outline" size={26} color={COLORS.grey300} />
       <Text style={styles.title}>You&rsquo;re not signed in</Text>
       <Text style={styles.message}>{message}</Text>
 
@@ -45,7 +45,7 @@ const styles = StyleSheet.create({
   message: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.grey300,
     textAlign: 'center',
   },
   authButton: {

@@ -289,7 +289,7 @@ export default function StrictModeDialog({ visible, onClose }) {
 
                 {!accessibilityGranted && (
                   <Pressable style={styles.accessibilityBanner} onPress={() => setView('disclosure')}>
-                    <Ionicons name="warning-outline" size={16} color="#b45309" />
+                    <Ionicons name="warning-outline" size={16} color={COLORS.grey100} />
                     <Text style={styles.accessibilityBannerText}>
                       Focus Mode needs Accessibility access to actually block apps. Tap to review
                       what that allows.
@@ -302,7 +302,7 @@ export default function StrictModeDialog({ visible, onClose }) {
                   <Text style={styles.addButtonText}>Add Apps</Text>
                 </Pressable>
 
-                {loading && <ActivityIndicator style={styles.loading} color={COLORS.textAccent} />}
+                {loading && <ActivityIndicator style={styles.loading} color={COLORS.grey300} />}
 
                 {!loading && (
                   <ScrollView
@@ -339,7 +339,7 @@ export default function StrictModeDialog({ visible, onClose }) {
                             onRestrict={() => handleRestrict(app.id)}
                           />
                           <Pressable onPress={() => handleRemove(app.id)} hitSlop={8}>
-                            <Ionicons name="trash-outline" size={18} color="rgba(0,0,0,0.4)" />
+                            <Ionicons name="trash-outline" size={18} color={COLORS.grey500} />
                           </Pressable>
                         </View>
                       </View>
@@ -393,7 +393,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 400,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -443,7 +442,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 10,
     letterSpacing: 0.5,
-    color: '#16a34a',
+    color: COLORS.grey100,
   },
   accessibilityBanner: {
     flexDirection: 'row',
@@ -458,7 +457,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b45309',
+    color: COLORS.grey100,
   },
   addButton: {
     flexDirection: 'row',
@@ -468,7 +467,7 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: COLORS.glassBorder2,
     borderStyle: 'dashed',
     marginBottom: 14,
   },
@@ -497,9 +496,9 @@ const styles = StyleSheet.create({
     gap: 10,
     padding: 12,
     borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.1)',
+    borderColor: COLORS.glassBorder2,
     marginBottom: 10,
     zIndex: 1,
   },
@@ -513,7 +512,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 8,
-    backgroundColor: 'rgba(0,0,0,0.08)',
+    backgroundColor: COLORS.glassTop,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -533,12 +532,12 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginTop: 4,
     marginBottom: 4,
   },
@@ -568,6 +567,6 @@ const styles = StyleSheet.create({
   turnOffText: {
     fontFamily: FONTS.bold,
     fontSize: 15,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
 });

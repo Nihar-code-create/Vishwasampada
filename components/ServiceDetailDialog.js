@@ -88,11 +88,11 @@ export default function ServiceDetailDialog({
           {isAdmin && (
             <View style={styles.adminActions}>
               <Pressable style={styles.adminActionButton} onPress={() => onEdit(service)} hitSlop={8}>
-                <Ionicons name="pencil-outline" size={16} color="rgba(0,0,0,0.6)" />
+                <Ionicons name="pencil-outline" size={16} color={COLORS.grey300} />
               </Pressable>
               {service.buttonType === 'request' && (
                 <Pressable style={styles.adminActionButton} onPress={() => onViewRegistrations(service)} hitSlop={8}>
-                  <Ionicons name="people-outline" size={16} color="rgba(0,0,0,0.6)" />
+                  <Ionicons name="people-outline" size={16} color={COLORS.grey300} />
                 </Pressable>
               )}
             </View>
@@ -114,9 +114,11 @@ export default function ServiceDetailDialog({
               disabled={disabled}
             >
               {working ? (
-                <ActivityIndicator size="small" color="#1c1408" />
+                <ActivityIndicator size="small" color={service.isRegistered ? COLORS.grey100 : '#1c1408'} />
               ) : (
-                <Text style={styles.actionButtonText}>{actionLabel}</Text>
+                <Text style={[styles.actionButtonText, service.isRegistered && styles.actionButtonTextRequested]}>
+                  {actionLabel}
+                </Text>
               )}
             </Pressable>
 
@@ -160,7 +162,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -175,7 +176,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   adminActions: {
     position: 'absolute',
@@ -191,7 +192,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   cover: {
     width: 140,
@@ -199,7 +200,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignSelf: 'center',
     marginBottom: 16,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.bgElevated2,
   },
   coverImage: {
     borderRadius: 16,
@@ -221,7 +222,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   badgeLive: {
     backgroundColor: 'rgba(22,163,74,0.15)',
@@ -242,7 +243,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 13,
     lineHeight: 19,
-    color: 'rgba(0,0,0,0.65)',
+    color: COLORS.grey300,
   },
   metaRow: {
     flexDirection: 'row',
@@ -254,7 +255,7 @@ const styles = StyleSheet.create({
   meta: {
     fontFamily: FONTS.medium,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
   actionButton: {
     marginBottom: 16,
@@ -265,7 +266,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.textAccent,
   },
   actionButtonRequested: {
-    backgroundColor: 'rgba(0,0,0,0.08)',
+    backgroundColor: COLORS.glassTop,
   },
   actionButtonDisabled: {
     opacity: 0.5,
@@ -274,5 +275,8 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 15,
     color: '#1c1408',
+  },
+  actionButtonTextRequested: {
+    color: COLORS.grey100,
   },
 });

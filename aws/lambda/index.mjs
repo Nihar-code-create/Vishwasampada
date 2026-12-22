@@ -1799,11 +1799,29 @@ async function ensurePlayProduct({ category, referenceId, productId, rupees, tit
 //
 // Best-effort on purpose: Play being unreachable must not stop a mod
 // saving their edit, and startPlayOrder re-ensures the product anyway.
+// Run with a few in flight at once rather than one at a time — a full
+// catalog sync is dozens of entries, each needing a read-then-patch round
+// trip to Play, and run strictly sequentially that comfortably outlasts
+// both the Lambda's own timeout and API Gateway's fixed 29s integration
+// cap. Capped (rather than Promise.all on everything) to stay well clear
+// of Play's per-second burst limits.
+async function withConcurrency(items, limit, fn) {
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const i = next++;
+      await fn(items[i]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
 async function syncPlayCatalog(entries) {
   if (!playConfigured()) return;
 
-  for (const entry of entries) {
-    if (entry.rupees == null || !(Number(entry.rupees) > 0)) continue;
+  const toSync = entries.filter((entry) => entry.rupees != null && Number(entry.rupees) > 0);
+
+  await withConcurrency(toSync, 5, async (entry) => {
     try {
       // ensurePlayProduct reports a Play-side failure by returning an
       // error rather than throwing — it's the same shape startPlayOrder
@@ -1814,7 +1832,7 @@ async function syncPlayCatalog(entries) {
     } catch (error) {
       console.error(`Play catalog sync failed for ${entry.productId}:`, error.message);
     }
-  }
+  });
 }
 
 // The Play products a book needs: one for reading it, one for downloading
@@ -1878,11 +1896,13 @@ async function syncPlayCatalogAll(userId) {
   const { rows: videos } = await query(
     'select id, title, is_free, price from videos where not is_free and price > 0'
   );
+  const { rows: bundles } = await query('select id, title, price, download_price from book_bundles');
 
   const entries = [
     ...playCatalogForCreditPacks(),
     ...books.flatMap(playCatalogForBook),
     ...videos.flatMap(playCatalogForVideo),
+    ...bundles.flatMap(playCatalogForBundle),
   ].filter((entry) => entry.rupees != null && Number(entry.rupees) > 0);
 
   await syncPlayCatalog(entries);
@@ -1915,6 +1935,29 @@ function playCatalogForVideo(video) {
       rupees: video.is_free ? null : video.price,
       title: video.title,
       description: `Watch "${video.title}" in the Vishwasampada app.`,
+    },
+  ];
+}
+
+// A bundle has no is_free flag (createBundle requires price > 0), unlike
+// books/videos — only the download side is ever optional.
+function playCatalogForBundle(bundle) {
+  return [
+    {
+      category: 'bundle_purchase',
+      referenceId: bundle.id,
+      productId: playProductId('bundle', bundle.id),
+      rupees: bundle.price,
+      title: bundle.title,
+      description: `Every book in the "${bundle.title}" bundle, in the Vishwasampada app.`,
+    },
+    {
+      category: 'bundle_download',
+      referenceId: bundle.id,
+      productId: playProductId('bundledl', bundle.id),
+      rupees: bundle.download_price,
+      title: `${bundle.title} (download all)`,
+      description: `Download every book in the "${bundle.title}" bundle to your device.`,
     },
   ];
 }
@@ -2837,6 +2880,8 @@ async function createBundle(userId, body) {
     );
   }
 
+  await syncPlayCatalog(playCatalogForBundle(row));
+
   const items = await bundleItemsFor([row.id]);
   return json(201, { bundle: shapeBundle(row, items.get(row.id) ?? []) });
 }
@@ -2964,6 +3009,80 @@ async function verifyBundleOrder(userId, bundleId, kind, body) {
     { bundleId, userId }
   );
   return json(200, { ok: true });
+}
+
+// Play Billing counterparts of createBundleOrder/verifyBundleOrder above,
+// used by the Android app; the Razorpay pair stays for the web app.
+async function createBundlePlayOrder(userId, bundleId, kind) {
+  if (await hasFreeAccess(userId)) return json(400, { error: 'This bundle is already included in your account' });
+
+  const bundle = await queryOne('select title, price, download_price from book_bundles where id = :id', {
+    id: bundleId,
+  });
+  if (!bundle) return json(404, { error: 'Bundle not found' });
+
+  const isDownload = kind === 'download';
+  const rupees = isDownload ? bundle.download_price : bundle.price;
+  if (rupees == null) return json(400, { error: 'This bundle is not available for download' });
+
+  const table = isDownload ? 'book_bundle_downloads' : 'book_bundle_access';
+  const owned = await queryOne(`select 1 from ${table} where bundle_id = :bundleId and user_id = :userId`, {
+    bundleId,
+    userId,
+  });
+  if (owned) return json(400, { error: 'You already own this bundle' });
+
+  return await startPlayOrder({
+    userId,
+    category: isDownload ? 'bundle_download' : 'bundle_purchase',
+    referenceId: bundleId,
+    productId: playProductId(isDownload ? 'bundledl' : 'bundle', bundleId),
+    rupees,
+    title: isDownload ? `${bundle.title} (download all)` : bundle.title,
+    description: isDownload
+      ? `Download every book in the "${bundle.title}" bundle to your device.`
+      : `Every book in the "${bundle.title}" bundle, in the Vishwasampada app.`,
+  });
+}
+
+// Mirrors verifyBundleOrder: fans the single Play purchase out into the
+// same per-book entitlements, so no other read/download path has to learn
+// about bundles or Play at all. The anti-replay check lives in
+// completePlayPurchase; all that's left here is the grant.
+async function verifyBundlePlayPurchase(userId, bundleId, kind, body) {
+  const isDownload = kind === 'download';
+  return await completePlayPurchase({
+    userId,
+    category: isDownload ? 'bundle_download' : 'bundle_purchase',
+    referenceId: bundleId,
+    productId: playProductId(isDownload ? 'bundledl' : 'bundle', bundleId),
+    purchaseToken: body?.purchaseToken,
+    grant: async () => {
+      const { rows: items } = await query('select book_id from book_bundle_items where bundle_id = :bundleId', {
+        bundleId,
+      });
+      for (const { book_id: bookId } of items) {
+        if (isDownload) {
+          await query(
+            `insert into book_downloads (book_id, user_id) values (:bookId, :userId)
+             on conflict (book_id, user_id) do nothing`,
+            { bookId, userId }
+          );
+        } else {
+          await query(
+            `insert into book_access (book_id, user_id, kind) values (:bookId, :userId, 'purchase')
+             on conflict (book_id, user_id) do nothing`,
+            { bookId, userId }
+          );
+        }
+      }
+      await query(
+        `insert into ${isDownload ? 'book_bundle_downloads' : 'book_bundle_access'} (bundle_id, user_id)
+         values (:bundleId, :userId) on conflict (bundle_id, user_id) do nothing`,
+        { bundleId, userId }
+      );
+    },
+  });
 }
 
 // ---- videos ---------------------------------------------------------
@@ -3628,7 +3747,10 @@ async function listServices(userId) {
      group by s.id
      order by s.service_type asc, s.position asc
      limit 200`,
-    { userId }
+    // Reachable without a verified token now (see /public/services below),
+    // so a real :userId isn't always available — ANON_USER_ID matches no
+    // real row, same convention listBooks/listVideos already use.
+    { userId: userId ?? ANON_USER_ID }
   );
   const services = await Promise.all(rows.map(async (r) => ({
     id: r.id,
@@ -3855,6 +3977,808 @@ async function listServiceRegistrations(userId, serviceId) {
     registeredAt: r.created_at,
   })));
   return json(200, { registrations });
+}
+
+// ---- events ------------------------------------------------------------
+// A mod-created time-boxed call to action with a mod-defined dynamic form.
+// Cover-only upload (like services), plus a JSONB field schema and a
+// one-submission-per-user child table — see events/event_submissions in
+// aws/migrations/2026-12-20-events.sql for the shape and the reasoning.
+
+const EVENT_FIELD_TYPES = ['text', 'number', 'email', 'paragraph', 'school'];
+const EVENT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EVENT_TYPES = ['custom', 'quiz', 'survey', 'competition', 'project_display'];
+const COMPETITION_TYPES = ['essay', 'photography', 'drawing'];
+// Mirrors constants/roles.js's ROLES keys — Run Event's role audience
+// targets profiles.role directly, never profiles.occupation (the existing
+// notification broadcast's target_occupation is a different, unrelated
+// column — do not conflate them).
+const EVENT_RUN_ROLE_KEYS = ['member', 'team_member', 'mod', 'teacher', 'student', 'cap_tutor', 'special'];
+
+// The RDS Data API sometimes hands back a jsonb column's value as an
+// already-parsed object/array and sometimes as its raw JSON string
+// (depends on the query shape) — same quirk already worked around for
+// school_aliases (see the `aliases` mapping elsewhere in this file). Every
+// read of events.fields / event_submissions.answers goes through this.
+function parseJsonColumn(value, fallback) {
+  if (typeof value === 'string') {
+    try {
+      return JSON.parse(value);
+    } catch {
+      return fallback;
+    }
+  }
+  return value ?? fallback;
+}
+
+// Validates and normalizes the mod-authored field schema from the request
+// body. Trusts client-supplied field ids (this is mod-authored content
+// behind isAdmin, not arbitrary user input) but defensively regenerates any
+// missing/duplicate id with crypto.randomUUID() so every stored field
+// always has one — event_submissions.answers is keyed by these ids, so
+// they must never collide or be empty.
+function parseEventFieldsSchema(rawFields) {
+  if (!Array.isArray(rawFields) || rawFields.length === 0) {
+    return { error: 'Add at least one form field.' };
+  }
+  const seenIds = new Set();
+  const fields = [];
+  for (const raw of rawFields) {
+    const label = String(raw?.label || '').trim();
+    const type = String(raw?.type || '').trim();
+    if (!label) return { error: 'Every field needs a label.' };
+    if (!EVENT_FIELD_TYPES.includes(type)) return { error: 'Invalid field type.' };
+    let id = String(raw?.id || '').trim();
+    if (!id || seenIds.has(id)) id = crypto.randomUUID();
+    seenIds.add(id);
+    fields.push({ id, label, type });
+  }
+  return { fields };
+}
+
+// Same trust model as parseEventFieldsSchema: mod-authored content behind
+// isAdmin, client ids trusted, missing/duplicate ids regenerated with
+// crypto.randomUUID(). Every question needs a stable id since submissions
+// reference questions by id, exactly like event_submissions.answers
+// already references custom fields by id.
+function parseQuizConfig(rawConfig) {
+  const rawQuestions = rawConfig?.questions;
+  if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) {
+    return { error: 'Add at least one question.' };
+  }
+  const seenIds = new Set();
+  const questions = [];
+  for (const raw of rawQuestions) {
+    const text = String(raw?.text || '').trim();
+    if (!text) return { error: 'Every question needs text.' };
+    const timeLimitSeconds = Number(raw?.timeLimitSeconds);
+    if (!Number.isFinite(timeLimitSeconds) || timeLimitSeconds <= 0) {
+      return { error: `"${text}" needs a positive time limit.` };
+    }
+    const kind = String(raw?.kind || '').trim();
+    if (!['choice', 'blank'].includes(kind)) return { error: 'Invalid question kind.' };
+
+    let id = String(raw?.id || '').trim();
+    if (!id || seenIds.has(id)) id = crypto.randomUUID();
+    seenIds.add(id);
+
+    if (kind === 'blank') {
+      const correctText = String(raw?.correctText || '').trim();
+      if (!correctText) return { error: `"${text}" needs a correct answer.` };
+      // Fill-in-the-blank answers are always a single word, same
+      // constraint the bulk-paste DSL (lib/quizBulkText.js) enforces
+      // client-side — kept here too since grading does a substring
+      // "contains" match (see gradeQuizSubmission below), which only
+      // makes sense against one short keyword.
+      if (/\s/.test(correctText)) return { error: `"${text}"'s answer must be one word, with no spaces.` };
+      if (correctText.length > 15) return { error: `"${text}"'s answer must be 15 characters or fewer.` };
+      questions.push({ id, text, timeLimitSeconds, kind, correctText });
+      continue;
+    }
+
+    const rawOptions = Array.isArray(raw?.options) ? raw.options : [];
+    if (rawOptions.length < 2) return { error: `"${text}" needs at least 2 options.` };
+    const seenOptionIds = new Set();
+    const options = rawOptions.map((rawOpt) => {
+      const optText = String(rawOpt?.text || '').trim();
+      let optId = String(rawOpt?.id || '').trim();
+      if (!optId || seenOptionIds.has(optId)) optId = crypto.randomUUID();
+      seenOptionIds.add(optId);
+      return { id: optId, text: optText };
+    });
+    if (options.some((o) => !o.text)) return { error: `Every option in "${text}" needs text.` };
+    const correctOptionId = String(raw?.correctOptionId || '').trim();
+    if (!options.some((o) => o.id === correctOptionId)) {
+      return { error: `"${text}" needs a correct option selected.` };
+    }
+    questions.push({ id, text, timeLimitSeconds, kind, options, correctOptionId });
+  }
+  return { questions };
+}
+
+// Same shape as parseQuizConfig minus grading: 'single'/'multi' need
+// options, 'blank' doesn't. No correct answer anywhere — surveys are
+// never graded.
+function parseSurveyConfig(rawConfig) {
+  const rawQuestions = rawConfig?.questions;
+  if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) {
+    return { error: 'Add at least one question.' };
+  }
+  const seenIds = new Set();
+  const questions = [];
+  for (const raw of rawQuestions) {
+    const text = String(raw?.text || '').trim();
+    if (!text) return { error: 'Every question needs text.' };
+    const kind = String(raw?.kind || '').trim();
+    if (!['single', 'multi', 'blank'].includes(kind)) return { error: 'Invalid question kind.' };
+    let id = String(raw?.id || '').trim();
+    if (!id || seenIds.has(id)) id = crypto.randomUUID();
+    seenIds.add(id);
+    if (kind === 'blank') {
+      questions.push({ id, text, kind });
+      continue;
+    }
+    const rawOptions = Array.isArray(raw?.options) ? raw.options : [];
+    if (rawOptions.length < 2) return { error: `"${text}" needs at least 2 options.` };
+    const seenOptionIds = new Set();
+    const options = rawOptions.map((rawOpt) => {
+      const optText = String(rawOpt?.text || '').trim();
+      let optId = String(rawOpt?.id || '').trim();
+      if (!optId || seenOptionIds.has(optId)) optId = crypto.randomUUID();
+      seenOptionIds.add(optId);
+      return { id: optId, text: optText };
+    });
+    if (options.some((o) => !o.text)) return { error: `Every option in "${text}" needs text.` };
+    questions.push({ id, text, kind, options });
+  }
+  return { questions };
+}
+
+function parseCompetitionConfig(rawConfig) {
+  const competitionType = String(rawConfig?.competitionType || '').trim();
+  if (!COMPETITION_TYPES.includes(competitionType)) return { error: 'Choose a competition type.' };
+  return { competitionType };
+}
+
+// Dispatches to the right config parser for body.type, defaulting to
+// 'custom' (which keeps using events.fields, not events.config). Called
+// once from parseEventFields so createEvent/updateEvent share exactly one
+// validation path, same as before this change.
+function parseEventTypeAndConfig(body) {
+  const type = EVENT_TYPES.includes(body.type) ? body.type : 'custom';
+
+  if (type === 'quiz') {
+    const p = parseQuizConfig(body.config);
+    if (p.error) return { error: p.error };
+    // showResults: whether a participant sees their own score right
+    // after submitting (handled in submitEventForm). Independent of the
+    // leaderboard — even with this off, a mod publishing the leaderboard
+    // still reveals everyone's score through that, just not immediately.
+    return { type, config: { questions: p.questions, showResults: !!body.config?.showResults }, fields: [] };
+  }
+  if (type === 'survey') {
+    const p = parseSurveyConfig(body.config);
+    if (p.error) return { error: p.error };
+    return { type, config: { questions: p.questions }, fields: [] };
+  }
+  if (type === 'competition') {
+    const p = parseCompetitionConfig(body.config);
+    if (p.error) return { error: p.error };
+    return { type, config: { competitionType: p.competitionType }, fields: [] };
+  }
+  if (type === 'project_display') return { type, config: {}, fields: [] };
+
+  const schema = parseEventFieldsSchema(body.fields);
+  if (schema.error) return { error: schema.error };
+  return { type, config: {}, fields: schema.fields };
+}
+
+// Shared by createEvent/updateEvent — pulls and validates the fields
+// common to both, leaving the caller to insert/update with them.
+function parseEventFields(body) {
+  const title = String(body.title || '').trim();
+  const description = String(body.description || '').trim();
+  const deadline = String(body.deadline || '').trim();
+  const buttonLabel = String(body.buttonLabel || '').trim() || 'Participate';
+
+  if (!title) return { error: 'Title is required' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return { error: 'A valid deadline date is required' };
+
+  const typeAndConfig = parseEventTypeAndConfig(body);
+  if (typeAndConfig.error) return { error: typeAndConfig.error };
+
+  return { title, description, deadline, buttonLabel, ...typeAndConfig };
+}
+
+// Checks each submitted answer against the event's field schema: every
+// field is required, number fields must parse as numeric, email fields
+// must pass a basic shape check. Returns {answers} keyed exactly like
+// event_submissions.answers on success.
+function validateEventAnswers(fields, rawAnswers) {
+  const answers = rawAnswers && typeof rawAnswers === 'object' ? rawAnswers : {};
+  const cleaned = {};
+  for (const field of fields) {
+    const value = String(answers[field.id] ?? '').trim();
+    if (!value) return { error: `Please answer "${field.label}".` };
+    if (field.type === 'number' && !Number.isFinite(Number(value))) {
+      return { error: `"${field.label}" must be a number.` };
+    }
+    if (field.type === 'email' && !EVENT_EMAIL_RE.test(value)) {
+      return { error: `"${field.label}" must be a valid email address.` };
+    }
+    cleaned[field.id] = value;
+  }
+  return { answers: cleaned };
+}
+
+// Auto-grades a quiz submission against its question list. Unanswered
+// questions (timer ran out with nothing entered) just count as wrong —
+// there's no validation error path here, unlike validateEventAnswers,
+// because the quiz's own auto-advance already decided the answer is
+// final by the time this runs.
+function gradeQuizSubmission(questions, rawAnswers) {
+  const answers = rawAnswers && typeof rawAnswers === 'object' ? rawAnswers : {};
+  let score = 0;
+  const cleaned = {};
+  for (const q of questions) {
+    const given = answers[q.id];
+    cleaned[q.id] = given === undefined || given === null ? null : String(given);
+    if (q.kind === 'choice') {
+      if (given && String(given) === q.correctOptionId) score += 1;
+    } else {
+      // Lenient on purpose: "venus is the hottest planet" must still
+      // count as correct for a blank answer of "venus", not just an
+      // exact match — a plain case-insensitive substring check against
+      // the whole typed answer.
+      const givenText = String(given ?? '').trim().toLowerCase();
+      const correctText = String(q.correctText ?? '').trim().toLowerCase();
+      if (givenText && correctText && givenText.includes(correctText)) score += 1;
+    }
+  }
+  return { answers: cleaned, score, maxScore: questions.length };
+}
+
+// Every survey question is required, same "every field is required"
+// convention validateEventAnswers already uses for custom forms. No
+// correct answer anywhere — surveys are never graded.
+function validateSurveyAnswers(questions, rawAnswers) {
+  const answers = rawAnswers && typeof rawAnswers === 'object' ? rawAnswers : {};
+  const cleaned = {};
+  for (const q of questions) {
+    const value = answers[q.id];
+    if (q.kind === 'multi') {
+      const selected = Array.isArray(value) ? value.map(String) : [];
+      if (selected.length === 0) return { error: `Please answer "${q.text}".` };
+      const validIds = new Set(q.options.map((o) => o.id));
+      if (!selected.every((id) => validIds.has(id))) return { error: `Invalid answer for "${q.text}".` };
+      cleaned[q.id] = selected;
+    } else if (q.kind === 'single') {
+      const selected = String(value ?? '').trim();
+      if (!selected || !q.options.some((o) => o.id === selected)) return { error: `Please answer "${q.text}".` };
+      cleaned[q.id] = selected;
+    } else {
+      const text = String(value ?? '').trim();
+      if (!text) return { error: `Please answer "${q.text}".` };
+      cleaned[q.id] = text;
+    }
+  }
+  return { answers: cleaned };
+}
+
+function validateCompetitionAnswers(competitionType, rawAnswers) {
+  const answers = rawAnswers && typeof rawAnswers === 'object' ? rawAnswers : {};
+  if (competitionType === 'essay') {
+    const text = String(answers.text || '').trim();
+    return text ? { answers: { text } } : { error: 'Please write your essay entry.' };
+  }
+  const photoKey = String(answers.photoKey || '').trim();
+  return photoKey ? { answers: { photoKey } } : { error: 'Please upload your entry photo.' };
+}
+
+// Fixed schema — not mod-customizable, so this validates a hardcoded
+// field list rather than reading event.fields/event.config.
+function validateProjectDisplayAnswers(rawAnswers) {
+  const answers = rawAnswers && typeof rawAnswers === 'object' ? rawAnswers : {};
+  const required = ['projectName', 'description', 'fullName', 'className', 'section', 'school', 'schoolAddress'];
+  const cleaned = {};
+  for (const key of required) {
+    const value = String(answers[key] || '').trim();
+    if (!value) return { error: `Please fill in "${key}".` };
+    cleaned[key] = value;
+  }
+  const photoKeys = Array.isArray(answers.photoKeys) ? answers.photoKeys.map(String).filter(Boolean) : [];
+  if (photoKeys.length < 4) return { error: 'Please upload at least 4 photos.' };
+  cleaned.photoKeys = photoKeys;
+  return { answers: cleaned };
+}
+
+// A quiz's correctOptionId/correctText must never reach a non-mod viewer
+// — that's the "no teaching" requirement extending past submission. This
+// is the one redaction point: every other type's config has nothing
+// secret in it, so it's returned as-is.
+function publicQuizConfig(config) {
+  const questions = Array.isArray(config.questions) ? config.questions : [];
+  return {
+    questions: questions.map((q) => ({
+      id: q.id,
+      text: q.text,
+      timeLimitSeconds: q.timeLimitSeconds,
+      kind: q.kind,
+      options: q.kind === 'choice' ? (q.options || []).map((o) => ({ id: o.id, text: o.text })) : undefined,
+    })),
+    // Not sensitive like correctOptionId/correctText — needed client-side
+    // so EventDetailDialog can decide whether to show the "See My
+    // Results" button at all, for a user reopening an event they already
+    // submitted (not just right after submitting it).
+    showResults: !!config.showResults,
+  };
+}
+
+async function listEvents(userId) {
+  // Reachable without a verified token now (see /public/events below), so
+  // a real userId isn't always available — ANON_USER_ID matches no real
+  // row/profile, same convention listBooks/listVideos already use.
+  const uid = userId ?? ANON_USER_ID;
+  const admin = await isAdmin(uid);
+  const { rows } = await query(
+    `select e.id, e.title, e.description, e.cover_key, e.deadline, e.button_label, e.fields,
+            e.type, e.config, e.leaderboard_published,
+            e.created_at, e.created_by,
+            (e.deadline < current_date) as is_closed,
+            count(es.id) as submission_count,
+            bool_or(es.user_id = :userId) as has_submitted
+     from events e
+     left join event_submissions es on es.event_id = e.id
+     group by e.id
+     order by e.created_at desc
+     limit 200`,
+    { userId: uid }
+  );
+  const events = await Promise.all(rows.map(async (r) => {
+    const config = parseJsonColumn(r.config, {});
+    return {
+      id: r.id,
+      title: r.title,
+      description: r.description,
+      coverUrl: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: r.cover_key }), { expiresIn: 3600 }),
+      deadline: r.deadline,
+      buttonLabel: r.button_label,
+      type: r.type,
+      fields: parseJsonColumn(r.fields, []),
+      config: r.type === 'quiz' && !admin ? publicQuizConfig(config) : config,
+      leaderboardPublished: !!r.leaderboard_published,
+      createdAt: r.created_at,
+      createdBy: r.created_by,
+      isClosed: !!r.is_closed,
+      hasSubmitted: !!r.has_submitted,
+      submissionCount: Number(r.submission_count) || 0,
+    };
+  }));
+  return json(200, { events });
+}
+
+async function presignEventUpload(userId, body) {
+  if (!BOOKS_BUCKET) throw new Error('BOOKS_BUCKET is not configured');
+  const purpose = body.purpose === 'submission' ? 'submission' : 'cover';
+  if (purpose === 'cover' && !(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  // 'submission' uploads (a competition entry photo, a project-display
+  // photo) are requested by the end user submitting the form, not a mod
+  // — gating this on isAdmin would block every non-mod submission. Being
+  // signed in at all (already guaranteed by the time any handler runs) is
+  // enough; submitEventForm is what actually validates the submission.
+
+  const contentType = body.mimeType || 'image/jpeg';
+  const ext = contentType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'jpg';
+  // crypto.randomUUID() added to the key (the old cover-only key had none)
+  // because project-display submissions upload >=4 photos back-to-back —
+  // `${userId}-${Date.now()}` alone could collide across those uploads.
+  const key = `${purpose === 'submission' ? 'event-submissions' : 'event-covers'}/${userId}-${Date.now()}-${crypto.randomUUID()}.${ext}`;
+  const uploadUrl = await getSignedUrl(
+    s3,
+    new PutObjectCommand({ Bucket: BOOKS_BUCKET, Key: key, ContentType: contentType }),
+    { expiresIn: 300 }
+  );
+  return json(200, { key, uploadUrl });
+}
+
+async function createEvent(userId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+
+  const parsed = parseEventFields(body);
+  if (parsed.error) return json(400, { error: parsed.error });
+  const coverKey = String(body.coverKey || '').trim();
+  if (!coverKey) return json(400, { error: 'A cover image is required' });
+
+  const row = await queryOne(
+    `insert into events (title, description, cover_key, deadline, button_label, type, fields, config, created_by)
+     values (:title, :description, :coverKey, :deadline, :buttonLabel, :type, :fields::jsonb, :config::jsonb, :userId)
+     returning id, title, description, cover_key, deadline, button_label, type, fields, config, created_at, created_by`,
+    {
+      ...parsed,
+      description: parsed.description || null,
+      coverKey,
+      fields: JSON.stringify(parsed.fields),
+      config: JSON.stringify(parsed.config),
+      userId,
+    }
+  );
+  return json(201, {
+    event: {
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      coverUrl: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: row.cover_key }), { expiresIn: 3600 }),
+      deadline: row.deadline,
+      buttonLabel: row.button_label,
+      type: row.type,
+      fields: parseJsonColumn(row.fields, []),
+      config: parseJsonColumn(row.config, {}),
+      createdAt: row.created_at,
+      createdBy: row.created_by,
+      isClosed: false,
+      hasSubmitted: false,
+      submissionCount: 0,
+    },
+  });
+}
+
+async function updateEvent(userId, eventId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const existing = await queryOne('select cover_key from events where id = :id', { id: eventId });
+  if (!existing) return json(404, { error: 'Event not found' });
+
+  const parsed = parseEventFields(body);
+  if (parsed.error) return json(400, { error: parsed.error });
+  const coverKey = String(body.coverKey || existing.cover_key).trim();
+
+  const row = await queryOne(
+    `update events set title = :title, description = :description, deadline = :deadline,
+       button_label = :buttonLabel, type = :type, fields = :fields::jsonb, config = :config::jsonb,
+       cover_key = :coverKey
+     where id = :id
+     returning id, title, description, cover_key, deadline, button_label, type, fields, config, created_at, created_by`,
+    {
+      ...parsed,
+      description: parsed.description || null,
+      fields: JSON.stringify(parsed.fields),
+      config: JSON.stringify(parsed.config),
+      coverKey,
+      id: eventId,
+    }
+  );
+
+  if (coverKey !== existing.cover_key) {
+    s3.send(new DeleteObjectCommand({ Bucket: BOOKS_BUCKET, Key: existing.cover_key })).catch((err) => {
+      console.error('updateEvent: failed to delete old cover', err);
+    });
+  }
+
+  return json(200, {
+    event: {
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      coverUrl: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: row.cover_key }), { expiresIn: 3600 }),
+      deadline: row.deadline,
+      buttonLabel: row.button_label,
+      type: row.type,
+      fields: parseJsonColumn(row.fields, []),
+      config: parseJsonColumn(row.config, {}),
+      createdAt: row.created_at,
+      createdBy: row.created_by,
+    },
+  });
+}
+
+async function deleteEvent(userId, eventId) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const event = await queryOne('select cover_key from events where id = :id', { id: eventId });
+  if (!event) return json(404, { error: 'Event not found' });
+
+  await query('delete from events where id = :id', { id: eventId });
+
+  await s3.send(new DeleteObjectCommand({ Bucket: BOOKS_BUCKET, Key: event.cover_key })).catch((err) => {
+    console.error('deleteEvent: failed to delete S3 object', event.cover_key, err);
+  });
+  return json(200, { ok: true });
+}
+
+// Submits the end-user's answers to an event's form. Rejected if the
+// deadline has passed (checked against the database's own clock, not the
+// client's) or if this user has already submitted — the unique constraint
+// on event_submissions(event_id, user_id) is the actual enforcement; the
+// pre-check below just gives a clean error message instead of a raw
+// constraint-violation.
+async function submitEventForm(userId, eventId, body) {
+  const event = await queryOne(
+    'select type, config, fields, (deadline < current_date) as is_closed from events where id = :id',
+    { id: eventId }
+  );
+  if (!event) return json(404, { error: 'Event not found' });
+  if (event.is_closed) return json(400, { error: 'The deadline for this event has passed.' });
+
+  const existing = await queryOne(
+    'select 1 as x from event_submissions where event_id = :eventId and user_id = :userId',
+    { eventId, userId }
+  );
+  if (existing) return json(409, { error: 'You have already submitted this form.' });
+
+  const config = parseJsonColumn(event.config, {});
+  let answers;
+  let score = null;
+  let maxScore = null;
+  let revealScore = false;
+
+  if (event.type === 'quiz') {
+    const graded = gradeQuizSubmission(config.questions || [], body.answers);
+    answers = graded.answers;
+    score = graded.score;
+    maxScore = graded.maxScore;
+    revealScore = !!config.showResults;
+  } else if (event.type === 'survey') {
+    const validated = validateSurveyAnswers(config.questions || [], body.answers);
+    if (validated.error) return json(400, { error: validated.error });
+    answers = validated.answers;
+  } else if (event.type === 'competition') {
+    const validated = validateCompetitionAnswers(config.competitionType, body.answers);
+    if (validated.error) return json(400, { error: validated.error });
+    answers = validated.answers;
+  } else if (event.type === 'project_display') {
+    const validated = validateProjectDisplayAnswers(body.answers);
+    if (validated.error) return json(400, { error: validated.error });
+    answers = validated.answers;
+  } else {
+    const validated = validateEventAnswers(parseJsonColumn(event.fields, []), body.answers);
+    if (validated.error) return json(400, { error: validated.error });
+    answers = validated.answers;
+  }
+
+  await query(
+    `insert into event_submissions (event_id, user_id, answers, score, max_score)
+     values (:eventId, :userId, :answers::jsonb, :score, :maxScore)
+     on conflict (event_id, user_id) do nothing`,
+    { eventId, userId, answers: JSON.stringify(answers), score, maxScore }
+  );
+  // Quiz: score/correctness only ever reach this response if the mod
+  // turned "Show Results" on for this event (config.showResults) — the
+  // default stays "no teaching, even after submission," same as before;
+  // a mod can still reveal everyone's score later via the leaderboard
+  // regardless of this setting.
+  return json(200, revealScore ? { ok: true, score, maxScore } : { ok: true });
+}
+
+async function signSubmissionImageKeys(type, answers) {
+  if (type === 'competition' && answers.photoKey) {
+    return {
+      ...answers,
+      photoUrl: await getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: answers.photoKey }), { expiresIn: 3600 }),
+    };
+  }
+  if (type === 'project_display' && Array.isArray(answers.photoKeys)) {
+    const photoUrls = await Promise.all(
+      answers.photoKeys.map((key) =>
+        getSignedUrl(s3, new GetObjectCommand({ Bucket: BOOKS_BUCKET, Key: key }), { expiresIn: 3600 })
+      )
+    );
+    return { ...answers, photoUrls };
+  }
+  return answers;
+}
+
+// Mod-only for every type except project_display, where cap_tutor-role
+// users must also be able to open the submissions list — creating/
+// editing/deleting project_display events themselves stays mod-only,
+// this exception is scoped to viewing submissions alone. Every submission
+// has enough of each submitter's profile to render Avatar + name (mirrors
+// listServiceRegistrations' join against profiles), plus their raw
+// answers object (image keys resolved to signed URLs) and quiz
+// score/maxScore — the client labels each answer using the event's
+// current `fields`/`config` it already has, not a second round trip.
+async function listEventSubmissions(userId, eventId) {
+  const event = await queryOne('select type, config, fields from events where id = :id', { id: eventId });
+  if (!event) return json(404, { error: 'Event not found' });
+
+  const admin = await isAdmin(userId);
+  if (!admin) {
+    if (event.type !== 'project_display') return json(403, { error: 'Forbidden' });
+    const viewer = await queryOne('select role from profiles where id = :id', { id: userId });
+    if (String(viewer?.role).toLowerCase() !== 'cap_tutor') return json(403, { error: 'Forbidden' });
+  }
+
+  const { rows } = await query(
+    `select p.id, p.full_name, p.pfp_number, p.pfp_key, es.answers, es.score, es.max_score, es.created_at
+     from event_submissions es
+     join profiles p on p.id = es.user_id
+     where es.event_id = :eventId
+     order by es.created_at desc`,
+    { eventId }
+  );
+  const submissions = await Promise.all(rows.map(async (r) => ({
+    id: r.id,
+    fullName: r.full_name,
+    pfpNumber: r.pfp_number,
+    pfpUrl: r.pfp_key
+      ? await getSignedUrl(s3, new GetObjectCommand({ Bucket: GALLERY_BUCKET, Key: r.pfp_key }), { expiresIn: 3600 })
+      : null,
+    answers: await signSubmissionImageKeys(event.type, parseJsonColumn(r.answers, {})),
+    score: r.score,
+    maxScore: r.max_score,
+    submittedAt: r.created_at,
+  })));
+  return json(200, { submissions, config: parseJsonColumn(event.config, {}) });
+}
+
+// Mod-only: for every single/multi question, how many respondents picked
+// each option (bar-chart-ready counts, rendered client-side via the same
+// plain-Views pattern as components/ScreenTimeDialog.js's WeeklyGraph);
+// for every blank question, the raw list of free-text answers — there's
+// nothing to count for free text. Always scoped to one event.
+async function getEventSurveyResults(userId, eventId) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const event = await queryOne('select type, config from events where id = :id', { id: eventId });
+  if (!event) return json(404, { error: 'Event not found' });
+  if (event.type !== 'survey') return json(400, { error: 'This event is not a survey.' });
+
+  const config = parseJsonColumn(event.config, {});
+  const questions = config.questions || [];
+  const { rows } = await query('select answers from event_submissions where event_id = :eventId', { eventId });
+  const allAnswers = rows.map((r) => parseJsonColumn(r.answers, {}));
+
+  const results = questions.map((q) => {
+    if (q.kind === 'blank') {
+      return {
+        id: q.id,
+        text: q.text,
+        kind: q.kind,
+        texts: allAnswers.map((a) => a[q.id]).filter((v) => typeof v === 'string' && v.trim()),
+      };
+    }
+    const options = q.options.map((opt) => {
+      const count = allAnswers.filter((a) => {
+        const value = a[q.id];
+        return q.kind === 'multi' ? Array.isArray(value) && value.includes(opt.id) : value === opt.id;
+      }).length;
+      return { id: opt.id, text: opt.text, count };
+    });
+    return { id: q.id, text: q.text, kind: q.kind, options };
+  });
+
+  return json(200, { results, respondentCount: allAnswers.length });
+}
+
+// A mod-authored direct-message broadcast, fanned out as one row per
+// resolved recipient into the EXISTING notifications table. "Everyone" is
+// the one exception: it reuses the table's original broadcast semantics
+// (recipient_id is null, see aws/schema.sql's own comment on this table)
+// as a single row, rather than fanning out one row per user — that keeps
+// it indistinguishable from any other broadcast (so it doesn't flood the
+// mod's own "Sent by You" list, which deliberately excludes broadcasts
+// since they already show in the sender's own inbox) and avoids writing
+// potentially thousands of rows for no behavioral difference. Role/
+// participants-of targeting has no existing column to reuse, so those
+// genuinely do need one row per resolved recipient.
+async function runEvent(userId, eventId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const event = await queryOne('select id from events where id = :id', { id: eventId });
+  if (!event) return json(404, { error: 'Event not found' });
+
+  const message = String(body.message || '').trim();
+  if (!message) return json(400, { error: 'Write a message first.' });
+  const audience = String(body.audience || '').trim();
+
+  if (audience === 'everyone') {
+    await query('insert into notifications (sender_id, recipient_id, message) values (:sender, null, :message)', {
+      sender: userId,
+      message,
+    });
+    const countRow = await queryOne('select count(*) as c from users', {});
+    return json(200, { notifiedCount: Number(countRow?.c) || 0 });
+  }
+
+  let recipientIds = [];
+  if (audience === 'role') {
+    const role = String(body.role || '').trim().toLowerCase();
+    if (!EVENT_RUN_ROLE_KEYS.includes(role)) return json(400, { error: 'Invalid role.' });
+    const { rows } = await query('select id from profiles where lower(role) = :role', { role });
+    recipientIds = rows.map((r) => r.id);
+  } else if (audience === 'participants_of') {
+    const sourceEventId = String(body.sourceEventId || '').trim();
+    const sourceEvent = await queryOne('select id from events where id = :id', { id: sourceEventId });
+    if (!sourceEvent) return json(400, { error: 'Pick a valid event.' });
+    const { rows } = await query('select user_id from event_submissions where event_id = :id', { id: sourceEventId });
+    recipientIds = rows.map((r) => r.user_id);
+  } else {
+    return json(400, { error: 'Invalid audience.' });
+  }
+
+  for (const recipientId of recipientIds) {
+    await query('insert into notifications (sender_id, recipient_id, message) values (:sender, :recipient, :message)', {
+      sender: userId,
+      recipient: recipientId,
+      message,
+    });
+  }
+
+  return json(200, { notifiedCount: recipientIds.length });
+}
+
+// Mod-only, quiz-only toggle: whether non-mod participants can fetch the
+// leaderboard at all. Independent of the quiz's deadline — a mod can
+// publish or unpublish any time, e.g. hide it again after noticing a
+// mistake in a question.
+async function setEventLeaderboardPublished(userId, eventId, body) {
+  if (!(await isAdmin(userId))) return json(403, { error: 'Forbidden' });
+  const event = await queryOne('select type from events where id = :id', { id: eventId });
+  if (!event) return json(404, { error: 'Event not found' });
+  if (event.type !== 'quiz') return json(400, { error: 'Only quiz events have a leaderboard.' });
+
+  const published = !!body.published;
+  await query('update events set leaderboard_published = :published where id = :id', { published, id: eventId });
+  return json(200, { leaderboardPublished: published });
+}
+
+// Ranked by score desc, then by who submitted first (standard
+// leaderboard tie-break) — visible to any signed-in user once the mod
+// has published it, or to a mod any time (so they can preview it before
+// publishing).
+async function getEventLeaderboard(userId, eventId) {
+  const event = await queryOne('select type, leaderboard_published from events where id = :id', { id: eventId });
+  if (!event) return json(404, { error: 'Event not found' });
+  if (event.type !== 'quiz') return json(400, { error: 'Only quiz events have a leaderboard.' });
+
+  const admin = await isAdmin(userId);
+  if (!admin && !event.leaderboard_published) return json(403, { error: 'The leaderboard has not been published yet.' });
+
+  const { rows } = await query(
+    `select p.id, p.full_name, p.pfp_number, p.pfp_key, es.score, es.max_score
+     from event_submissions es
+     join profiles p on p.id = es.user_id
+     where es.event_id = :eventId
+     order by es.score desc nulls last, es.created_at asc`,
+    { eventId }
+  );
+  const entries = await Promise.all(rows.map(async (r, index) => ({
+    rank: index + 1,
+    id: r.id,
+    fullName: r.full_name,
+    pfpNumber: r.pfp_number,
+    pfpUrl: r.pfp_key
+      ? await getSignedUrl(s3, new GetObjectCommand({ Bucket: GALLERY_BUCKET, Key: r.pfp_key }), { expiresIn: 3600 })
+      : null,
+    score: r.score,
+    maxScore: r.max_score,
+  })));
+  return json(200, { entries, leaderboardPublished: !!event.leaderboard_published });
+}
+
+// A participant's own detailed breakdown — a "See My Results" button
+// only ever shows up client-side when the mod has config.showResults on
+// (same gate enforced here, not just trusted client-side), so this
+// mirrors listEventSubmissions' per-question correctness view but scoped
+// to the caller's own single submission, not mod-only. Admins can always
+// preview it (e.g. testing their own quiz), same exception as the
+// leaderboard.
+async function getMyEventResult(userId, eventId) {
+  const event = await queryOne('select type, config from events where id = :id', { id: eventId });
+  if (!event) return json(404, { error: 'Event not found' });
+  if (event.type !== 'quiz') return json(400, { error: 'Only quiz events have results.' });
+
+  const config = parseJsonColumn(event.config, {});
+  const admin = await isAdmin(userId);
+  if (!admin && !config.showResults) return json(403, { error: 'Results have not been enabled for this event.' });
+
+  const submission = await queryOne(
+    'select answers, score, max_score from event_submissions where event_id = :eventId and user_id = :userId',
+    { eventId, userId }
+  );
+  if (!submission) return json(404, { error: 'You have not submitted this quiz.' });
+
+  return json(200, {
+    score: submission.score,
+    maxScore: submission.max_score,
+    answers: parseJsonColumn(submission.answers, {}),
+    questions: config.questions || [],
+  });
 }
 
 function tokensFromAuthResult(result) {
@@ -6023,6 +6947,12 @@ export const handler = async (event) => {
     if (path === '/public/books' && method === 'GET') return await listBooks(undefined);
     if (path === '/public/book-bundles' && method === 'GET') return await listBundles(undefined);
     if (path === '/public/videos' && method === 'GET') return await listVideos(undefined);
+    // Same deal: browsing what's on offer (what a service does, an event's
+    // title/description/deadline/type) needs no account. Registering for a
+    // service and submitting an event form both still require userId further
+    // down, so a visitor is only asked to sign in at that point.
+    if (path === '/public/services' && method === 'GET') return await listServices(undefined);
+    if (path === '/public/events' && method === 'GET') return await listEvents(undefined);
 
     if (!userId) return json(401, { error: 'Unauthorized' });
 
@@ -6124,6 +7054,16 @@ export const handler = async (event) => {
     if (m && method === 'POST') return await createBundleOrder(userId, m[1], 'download');
     m = path.match(/^\/book-bundles\/([^/]+)\/download-verify$/);
     if (m && method === 'POST') return await verifyBundleOrder(userId, m[1], 'download', body);
+    // Play Billing counterparts of the four routes above, used by the
+    // Android app; the Razorpay pairs stay for the web app.
+    m = path.match(/^\/book-bundles\/([^/]+)\/play-order$/);
+    if (m && method === 'POST') return await createBundlePlayOrder(userId, m[1], 'purchase');
+    m = path.match(/^\/book-bundles\/([^/]+)\/play-verify$/);
+    if (m && method === 'POST') return await verifyBundlePlayPurchase(userId, m[1], 'purchase', body);
+    m = path.match(/^\/book-bundles\/([^/]+)\/play-download-order$/);
+    if (m && method === 'POST') return await createBundlePlayOrder(userId, m[1], 'download');
+    m = path.match(/^\/book-bundles\/([^/]+)\/play-download-verify$/);
+    if (m && method === 'POST') return await verifyBundlePlayPurchase(userId, m[1], 'download', body);
     m = path.match(/^\/book-bundles\/([^/]+)$/);
     if (m && method === 'DELETE') return await deleteBundle(userId, m[1]);
 
@@ -6165,6 +7105,26 @@ export const handler = async (event) => {
     m = path.match(/^\/services\/([^/]+)$/);
     if (m && method === 'PATCH') return await updateService(userId, m[1], body);
     if (m && method === 'DELETE') return await deleteService(userId, m[1]);
+
+    if (path === '/events' && method === 'GET') return await listEvents(userId);
+    if (path === '/events' && method === 'POST') return await createEvent(userId, body);
+    if (path === '/events/presign' && method === 'POST') return await presignEventUpload(userId, body);
+    m = path.match(/^\/events\/([^/]+)\/submit$/);
+    if (m && method === 'POST') return await submitEventForm(userId, m[1], body);
+    m = path.match(/^\/events\/([^/]+)\/submissions$/);
+    if (m && method === 'GET') return await listEventSubmissions(userId, m[1]);
+    m = path.match(/^\/events\/([^/]+)\/survey-results$/);
+    if (m && method === 'GET') return await getEventSurveyResults(userId, m[1]);
+    m = path.match(/^\/events\/([^/]+)\/run$/);
+    if (m && method === 'POST') return await runEvent(userId, m[1], body);
+    m = path.match(/^\/events\/([^/]+)\/leaderboard$/);
+    if (m && method === 'PATCH') return await setEventLeaderboardPublished(userId, m[1], body);
+    if (m && method === 'GET') return await getEventLeaderboard(userId, m[1]);
+    m = path.match(/^\/events\/([^/]+)\/my-result$/);
+    if (m && method === 'GET') return await getMyEventResult(userId, m[1]);
+    m = path.match(/^\/events\/([^/]+)$/);
+    if (m && method === 'PATCH') return await updateEvent(userId, m[1], body);
+    if (m && method === 'DELETE') return await deleteEvent(userId, m[1]);
 
     if (path === '/shop/products' && method === 'GET') return await listProducts(userId);
     if (path === '/shop/products' && method === 'POST') return await createProduct(userId, body);

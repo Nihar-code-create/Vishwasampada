@@ -61,7 +61,7 @@ export default function BirthdayDatePicker({ day, month, year, onChange }) {
         value={year ? String(year) : ''}
         onChangeText={setYear}
         placeholder="YYYY"
-        placeholderTextColor="rgba(0,0,0,0.35)"
+        placeholderTextColor="rgba(255,255,255,0.3)"
         keyboardType="number-pad"
         maxLength={4}
       />
@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: 48,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingVertical: 4,
   },
   monthUnit: {
@@ -98,7 +98,7 @@ const styles = StyleSheet.create({
     width: 72,
     height: 48,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     textAlign: 'center',
     fontFamily: FONTS.bold,
     fontSize: 16,

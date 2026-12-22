@@ -15,6 +15,7 @@ import TutorRequestsPage from './TutorRequestsPage';
 import VideosPage from './VideosPage';
 import GalleryPage from './GalleryPage';
 import ServicesPage from './ServicesPage';
+import EventsPage from './EventsPage';
 import ConsultPsychologistPage from './ConsultPsychologistPage';
 import SuggestionsPage from './SuggestionsPage';
 import AboutPage from './AboutPage';
@@ -96,6 +97,8 @@ export default function PageScreen({
               <GalleryPage autoOpenPhotoId={pendingGalleryId} onAutoOpenHandled={onPendingGalleryHandled} />
             ) : pageKey === 'services' ? (
               <ServicesPage />
+            ) : pageKey === 'events' ? (
+              <EventsPage />
             ) : pageKey === 'consult' ? (
               <ConsultPsychologistPage />
             ) : pageKey === 'suggestions' ? (

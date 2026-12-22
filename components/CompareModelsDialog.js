@@ -74,7 +74,7 @@ export default function CompareModelsDialog({ visible, onClose }) {
                             <Ionicons
                               name={checked ? 'checkmark-circle' : 'close-circle'}
                               size={18}
-                              color={checked ? COLORS.jade : COLORS.crimson}
+                              color={checked ? COLORS.grey100 : COLORS.grey500}
                             />
                           </View>
                         ))}
@@ -104,7 +104,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 480,
     maxHeight: '82%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 18,
@@ -123,7 +122,7 @@ const styles = StyleSheet.create({
   scrollHint: {
     fontFamily: FONTS.medium,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
     textAlign: 'center',
     marginBottom: 8,
   },
@@ -134,7 +133,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   rowAlt: {
-    backgroundColor: 'rgba(0,0,0,0.03)',
+    backgroundColor: 'rgba(255,255,255,0.03)',
   },
   cell: {
     paddingVertical: 10,
@@ -142,7 +141,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   featureCell: {
     width: FEATURE_WIDTH,

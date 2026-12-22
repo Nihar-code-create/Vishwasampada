@@ -73,7 +73,7 @@ export default function ServerUrlScreen({ onSaved }) {
       <View style={styles.content}>
         <GlassSurface style={styles.card} contentStyle={styles.cardContent} radius={24}>
           <View style={styles.iconWrap}>
-            <Ionicons name="server-outline" size={28} color={COLORS.violet} />
+            <Ionicons name="server-outline" size={28} color={COLORS.grey500} />
           </View>
 
           <Text style={styles.title}>Connect to your server</Text>
@@ -169,7 +169,7 @@ const styles = StyleSheet.create({
   errorText: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 12,
   },
   submitButton: {

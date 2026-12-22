@@ -220,7 +220,7 @@ export default function CareerPlannerPage({ visible, onClose }) {
             <TextInput
               style={styles.input}
               placeholder="e.g. My Career Plan"
-              placeholderTextColor="rgba(0,0,0,0.4)"
+              placeholderTextColor={COLORS.grey500}
               value={form.planTitle}
               onChangeText={(text) => setForm((f) => ({ ...f, planTitle: text }))}
             />
@@ -238,7 +238,7 @@ export default function CareerPlannerPage({ visible, onClose }) {
             <Pressable style={styles.input} onPress={() => setStageOpen((o) => !o)}>
               <View style={styles.modelRow}>
                 <Text style={styles.modelRowText}>{form.currentStage || 'Select your current stage'}</Text>
-                <Ionicons name={stageOpen ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
+                <Ionicons name={stageOpen ? 'chevron-up' : 'chevron-down'} size={16} color={COLORS.grey500} />
               </View>
             </Pressable>
             {stageOpen && (
@@ -272,7 +272,7 @@ export default function CareerPlannerPage({ visible, onClose }) {
               <View style={styles.modelRow}>
                 <Text style={styles.modelRowText}>{modelInfo.label}</Text>
                 <CostPill cost={modelInfo.cost} />
-                <Ionicons name={modelOpen ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
+                <Ionicons name={modelOpen ? 'chevron-up' : 'chevron-down'} size={16} color={COLORS.grey500} />
               </View>
             </Pressable>
             {modelOpen && (
@@ -304,7 +304,7 @@ export default function CareerPlannerPage({ visible, onClose }) {
             <TextInput
               style={[styles.input, styles.multilineInput]}
               placeholder="e.g. Become a software engineer"
-              placeholderTextColor="rgba(0,0,0,0.4)"
+              placeholderTextColor={COLORS.grey500}
               value={form.aim}
               onChangeText={(text) => setForm((f) => ({ ...f, aim: text }))}
               multiline
@@ -321,7 +321,7 @@ export default function CareerPlannerPage({ visible, onClose }) {
             <TextInput
               style={[styles.input, styles.multilineInput]}
               placeholder="e.g. Improve my English, clear 10th with top marks"
-              placeholderTextColor="rgba(0,0,0,0.4)"
+              placeholderTextColor={COLORS.grey500}
               value={form.shortTermGoals}
               onChangeText={(text) => setForm((f) => ({ ...f, shortTermGoals: text }))}
               multiline
@@ -453,7 +453,7 @@ export default function CareerPlannerPage({ visible, onClose }) {
             </Pressable>
 
             <Pressable style={styles.reportLink} onPress={() => setReportOpen(true)} hitSlop={8}>
-              <Ionicons name="flag-outline" size={13} color="#b91c1c" />
+              <Ionicons name="flag-outline" size={13} color={COLORS.grey500} />
               <Text style={styles.reportLinkText}>Report this plan</Text>
             </Pressable>
           </>
@@ -536,7 +536,7 @@ function InsufficientCreditsBanner({ model, onAddCredits }) {
     <View style={styles.insufficientBanner}>
       <Text style={styles.insufficientText}>Insufficient credits for {model.label}.</Text>
       <Pressable style={styles.addCreditsButton} onPress={onAddCredits}>
-        <Ionicons name="add-circle" size={16} color={COLORS.textAccent} />
+        <Ionicons name="add-circle" size={16} color={COLORS.grey100} />
         <Text style={styles.addCreditsButtonText}>Add credits</Text>
       </Pressable>
     </View>
@@ -556,7 +556,7 @@ function NextButton({ onPress, disabled }) {
 function BackButton({ onPress }) {
   return (
     <Pressable style={styles.backTextButton} onPress={onPress} hitSlop={8}>
-      <Ionicons name="chevron-back" size={14} color="rgba(0,0,0,0.5)" />
+      <Ionicons name="chevron-back" size={14} color={COLORS.grey500} />
       <Text style={styles.backTextButtonText}>Back</Text>
     </Pressable>
   );
@@ -616,7 +616,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
     borderWidth: 1.2,
-    borderColor: 'rgba(0,0,0,0.15)',
+    borderColor: COLORS.glassBorder2,
   },
   addCreditsSmallText: {
     fontFamily: FONTS.semiBold,
@@ -627,16 +627,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 32,
   },
-  card: {
-    backgroundColor: '#ffffff',
-  },
+  card: {},
   cardContent: {
     padding: 20,
   },
   legend: {
     fontFamily: FONTS.medium,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 14,
   },
   helperText: {
@@ -648,13 +646,13 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   input: {
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     fontFamily: FONTS.regular,
     fontSize: 14,
@@ -682,7 +680,7 @@ const styles = StyleSheet.create({
     marginTop: -4,
     marginBottom: 10,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     overflow: 'hidden',
   },
   stageSuggestionsList: {
@@ -695,7 +693,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   suggestionText: {
     fontFamily: FONTS.regular,
@@ -726,7 +724,7 @@ const styles = StyleSheet.create({
   compareLinkText: {
     fontFamily: FONTS.semiBold,
     fontSize: 13,
-    color: COLORS.textAccent,
+    color: COLORS.grey100,
     textDecorationLine: 'underline',
   },
   insufficientBanner: {
@@ -743,7 +741,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
   addCreditsButton: {
     flexDirection: 'row',
@@ -753,7 +751,7 @@ const styles = StyleSheet.create({
   addCreditsButtonText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-    color: COLORS.textAccent,
+    color: COLORS.grey100,
   },
   toggleRow: {
     flexDirection: 'row',
@@ -766,7 +764,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   toggleOptionActive: {
     backgroundColor: COLORS.crimson,
@@ -840,7 +838,7 @@ const styles = StyleSheet.create({
   backTextButtonText: {
     fontFamily: FONTS.semiBold,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   secondaryButton: {
     marginTop: 12,
@@ -849,7 +847,7 @@ const styles = StyleSheet.create({
   secondaryButtonText: {
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     textDecorationLine: 'underline',
   },
   extraInfoText: {
@@ -862,7 +860,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 11,
     lineHeight: 16,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
     fontStyle: 'italic',
     marginTop: 16,
   },
@@ -876,13 +874,13 @@ const styles = StyleSheet.create({
   reportLinkText: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey500,
   },
   altPathsBox: {
     marginTop: 14,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
   },
   altPathsTitle: {
     fontFamily: FONTS.bold,
@@ -913,7 +911,7 @@ const styles = StyleSheet.create({
     marginTop: 14,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
   },
   levelDetailRow: {
     marginBottom: 10,
@@ -933,6 +931,6 @@ const styles = StyleSheet.create({
   levelDetailMeta: {
     fontFamily: FONTS.medium,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey500,
   },
 });

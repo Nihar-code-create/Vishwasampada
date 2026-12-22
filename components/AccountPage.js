@@ -111,7 +111,7 @@ function LocationField({ label, value, onChangeText, onFocus, active, suggestion
       <TextInput
         style={[styles.input, styles.locationInput, !editable && styles.inputDisabled]}
         placeholder={label}
-        placeholderTextColor="rgba(0,0,0,0.4)"
+        placeholderTextColor="rgba(255,255,255,0.35)"
         value={value}
         onChangeText={onChangeText}
         onFocus={onFocus}
@@ -213,7 +213,7 @@ export default function AccountPage() {
             </Pressable>
           </>
         ) : (
-          <ActivityIndicator color={COLORS.textAccent} />
+          <ActivityIndicator color={COLORS.grey300} />
         )}
       </GlassSurface>
     );
@@ -411,7 +411,7 @@ export default function AccountPage() {
           </Text>
         </View>
         {updatingVisibility ? (
-          <ActivityIndicator size="small" color={COLORS.textAccent} />
+          <ActivityIndicator size="small" color={COLORS.grey300} />
         ) : (
           <View style={[styles.visibilityPill, isPublic ? styles.visibilityPillPublic : styles.visibilityPillPrivate]}>
             <Ionicons name={isPublic ? 'earth' : 'lock-closed'} size={13} color="#ffffff" />
@@ -479,11 +479,11 @@ export default function AccountPage() {
               >
                 {pickingPhoto ? (
                   <View style={styles.presetLoading}>
-                    <ActivityIndicator size="small" color="#1c1408" />
+                    <ActivityIndicator size="small" color={COLORS.grey300} />
                   </View>
                 ) : (
                   <View style={styles.uploadSlot}>
-                    <Ionicons name="image-outline" size={20} color="rgba(0,0,0,0.6)" />
+                    <Ionicons name="image-outline" size={20} color={COLORS.grey300} />
                   </View>
                 )}
               </Pressable>
@@ -573,7 +573,7 @@ export default function AccountPage() {
             onChangeText={(text) => setForm((f) => ({ ...f, fullName: text }))}
             onFocus={() => setActiveField(null)}
             placeholder="Your name"
-            placeholderTextColor="rgba(0,0,0,0.4)"
+            placeholderTextColor="rgba(255,255,255,0.35)"
           />
 
           <Text style={styles.label}>Mobile number</Text>
@@ -584,7 +584,7 @@ export default function AccountPage() {
             onFocus={() => setActiveField(null)}
             keyboardType="phone-pad"
             placeholder="Mobile number"
-            placeholderTextColor="rgba(0,0,0,0.4)"
+            placeholderTextColor="rgba(255,255,255,0.35)"
           />
 
           <Text style={styles.label}>Location</Text>
@@ -641,7 +641,7 @@ export default function AccountPage() {
                 onChangeText={(text) => setForm((f) => ({ ...f, schoolName: text }))}
                 onFocus={() => setActiveField(null)}
                 placeholder="School name"
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor="rgba(255,255,255,0.35)"
               />
             </>
           )}
@@ -655,7 +655,7 @@ export default function AccountPage() {
                 onChangeText={(text) => setForm((f) => ({ ...f, schoolClass: text }))}
                 onFocus={() => setActiveField(null)}
                 placeholder="Class"
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor="rgba(255,255,255,0.35)"
               />
 
               <Text style={styles.label}>Roll number</Text>
@@ -665,7 +665,7 @@ export default function AccountPage() {
                 onChangeText={(text) => setForm((f) => ({ ...f, rollNumber: text }))}
                 onFocus={() => setActiveField(null)}
                 placeholder="Roll number"
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor="rgba(255,255,255,0.35)"
               />
             </>
           )}
@@ -729,7 +729,7 @@ export default function AccountPage() {
                     setServerUrlError('');
                   }}
                   placeholder="http://192.168.1.5:3000"
-                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  placeholderTextColor="rgba(255,255,255,0.35)"
                   autoCapitalize="none"
                   autoCorrect={false}
                   keyboardType="url"
@@ -800,7 +800,7 @@ export default function AccountPage() {
                     setDeleteError('');
                   }}
                   placeholder="Password"
-                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  placeholderTextColor="rgba(255,255,255,0.35)"
                   secureTextEntry
                 />
                 {!!deleteError && <Text style={styles.error}>{deleteError}</Text>}
@@ -902,7 +902,7 @@ const styles = StyleSheet.create({
   errorMessage: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.grey300,
     textAlign: 'center',
   },
   retryButton: {
@@ -936,7 +936,7 @@ const styles = StyleSheet.create({
   email: {
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.grey300,
     marginBottom: 6,
   },
   label: {
@@ -944,7 +944,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     letterSpacing: 0.6,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 10,
   },
   birthdayPickerRow: {
@@ -974,9 +974,9 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.15)',
+    borderColor: COLORS.glassBorder2,
     borderStyle: 'dashed',
   },
   photoPreviewWrap: {
@@ -986,7 +986,7 @@ const styles = StyleSheet.create({
     width: 96,
     height: 96,
     borderRadius: 16,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   photoConfirmActions: {
     flexDirection: 'row',
@@ -1003,7 +1003,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   photoCancelButtonText: {
     fontFamily: FONTS.bold,
@@ -1026,7 +1026,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: 'rgba(0,0,0,0.08)',
+    backgroundColor: COLORS.glassTop,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1040,12 +1040,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   detailLabel: {
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   detailValue: {
     fontFamily: FONTS.semiBold,
@@ -1057,7 +1057,7 @@ const styles = StyleSheet.create({
   input: {
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     fontFamily: FONTS.regular,
     fontSize: 14,
@@ -1076,14 +1076,16 @@ const styles = StyleSheet.create({
   suggestions: {
     marginTop: 4,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: COLORS.bgElevated2,
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder2,
     overflow: 'hidden',
   },
   suggestionRow: {
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   suggestionText: {
     fontFamily: FONTS.regular,
@@ -1100,7 +1102,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   cancelButtonText: {
     fontFamily: FONTS.bold,
@@ -1127,14 +1129,14 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginTop: 10,
   },
   serverZone: {
     marginTop: 20,
     paddingTop: 16,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.08)',
+    borderTopColor: COLORS.glassBorder2,
   },
   serverLabel: {
     fontFamily: FONTS.bold,
@@ -1157,7 +1159,7 @@ const styles = StyleSheet.create({
   serverChangeLink: {
     fontFamily: FONTS.bold,
     fontSize: 13,
-    color: COLORS.violet,
+    color: COLORS.grey300,
   },
   serverHint: {
     fontFamily: FONTS.regular,
@@ -1169,13 +1171,13 @@ const styles = StyleSheet.create({
     marginTop: 20,
     paddingTop: 16,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.08)',
+    borderTopColor: COLORS.glassBorder2,
     alignItems: 'center',
   },
   deleteLink: {
     fontFamily: FONTS.bold,
     fontSize: 14,
-    color: '#dc2626',
+    color: COLORS.grey100,
   },
   dangerPanel: {
     width: '100%',
@@ -1184,7 +1186,7 @@ const styles = StyleSheet.create({
   dangerText: {
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 12,
   },
   deleteButton: {

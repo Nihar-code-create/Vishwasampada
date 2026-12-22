@@ -272,7 +272,7 @@ export default function GiveUpdateDialog({ visible, onClose, onSaved }) {
                   disabled={deleting}
                 >
                   {deleting ? (
-                    <ActivityIndicator size="small" color="#b91c1c" />
+                    <ActivityIndicator size="small" color={COLORS.grey100} />
                   ) : (
                     <Text style={styles.deleteCurrentText}>Delete</Text>
                   )}
@@ -286,10 +286,10 @@ export default function GiveUpdateDialog({ visible, onClose, onSaved }) {
               ) : (
                 <View style={styles.imagePlaceholder}>
                   {picking ? (
-                    <ActivityIndicator color="rgba(0,0,0,0.5)" />
+                    <ActivityIndicator color={COLORS.grey500} />
                   ) : (
                     <>
-                      <Ionicons name="cloud-upload-outline" size={26} color="rgba(0,0,0,0.45)" />
+                      <Ionicons name="cloud-upload-outline" size={26} color={COLORS.grey500} />
                       <Text style={styles.imagePlaceholderText}>Choose a banner image (16:9)</Text>
                     </>
                   )}
@@ -405,7 +405,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 400,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -430,7 +429,7 @@ const styles = StyleSheet.create({
     gap: 10,
     padding: 10,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.05)',
+    backgroundColor: COLORS.glassTop,
     marginBottom: 14,
   },
   currentInfo: {
@@ -441,7 +440,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 0.6,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
   currentStatus: {
     marginTop: 2,
@@ -454,12 +453,12 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 10,
     borderWidth: 1.5,
-    borderColor: 'rgba(185,28,28,0.4)',
+    borderColor: 'rgba(255,139,139,0.4)',
   },
   deleteCurrentText: {
     fontFamily: FONTS.semiBold,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
   imagePicker: {
     borderRadius: 14,
@@ -476,16 +475,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: 'rgba(0,0,0,0.05)',
+    backgroundColor: COLORS.glassTop,
     borderRadius: 14,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.15)',
+    borderColor: COLORS.glassBorder2,
     borderStyle: 'dashed',
   },
   imagePlaceholderText: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   changeBadge: {
     position: 'absolute',
@@ -506,12 +505,12 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 6,
   },
   tabs: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     borderRadius: 12,
     padding: 4,
     marginBottom: 10,
@@ -525,7 +524,7 @@ const styles = StyleSheet.create({
   tabText: {
     fontFamily: FONTS.semiBold,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     textAlign: 'center',
   },
   tabTextActive: {
@@ -543,12 +542,12 @@ const styles = StyleSheet.create({
   numLabel: {
     fontFamily: FONTS.medium,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   numInput: {
     height: 42,
     borderRadius: 10,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 12,
     fontFamily: FONTS.medium,
     fontSize: 14,
@@ -563,7 +562,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   footer: {

@@ -379,7 +379,7 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.7)',
   },
   speedOptionTextActive: {
-    color: COLORS.textAccent,
+    color: '#ffffff',
     fontFamily: FONTS.bold,
   },
   controls: {

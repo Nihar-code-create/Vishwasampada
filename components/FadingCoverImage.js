@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { FONTS } from '../constants/theme';
+import { COLORS, FONTS } from '../constants/theme';
 import { useCachedUri } from '../lib/mediaCache';
 
 // Keeps the <Image> fully transparent until it has completely finished
@@ -30,10 +30,10 @@ export default function FadingCoverImage({ uri, cacheCategory, cacheId, style, i
       {status !== 'loaded' && (
         <View style={styles.placeholder}>
           {status === 'error' ? (
-            <Ionicons name="image-outline" size={18} color="rgba(0,0,0,0.35)" />
+            <Ionicons name="image-outline" size={18} color={COLORS.grey500} />
           ) : (
             <>
-              <ActivityIndicator size="small" color="rgba(0,0,0,0.4)" />
+              <ActivityIndicator size="small" color={COLORS.grey500} />
               <Text style={styles.placeholderText}>Fetching cover</Text>
             </>
           )}
@@ -57,13 +57,13 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     gap: 4,
   },
   placeholderText: {
     fontFamily: FONTS.medium,
     fontSize: 9,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
     textAlign: 'center',
   },
 });

@@ -67,7 +67,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 340,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -89,7 +88,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 10,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.08)',
+    borderTopColor: COLORS.glassBorder2,
   },
   rowLabelWrap: {
     flexDirection: 'row',

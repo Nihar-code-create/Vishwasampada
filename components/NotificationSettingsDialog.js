@@ -120,7 +120,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -142,7 +141,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.08)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   lastRow: {
     borderBottomWidth: 0,
@@ -156,11 +155,11 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   rowLabelDisabled: {
-    color: 'rgba(0,0,0,0.35)',
+    color: COLORS.grey700,
   },
   segmented: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     borderRadius: 999,
     padding: 3,
   },

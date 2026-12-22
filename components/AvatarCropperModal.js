@@ -12,7 +12,7 @@ import {
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
-import { FONTS } from '../constants/theme';
+import { COLORS, FONTS } from '../constants/theme';
 
 const MAX_SCALE = 4;
 const VIEWPORT_MAX = 320;
@@ -237,7 +237,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#f87171',
+    color: COLORS.grey100,
     textAlign: 'center',
   },
   actions: {

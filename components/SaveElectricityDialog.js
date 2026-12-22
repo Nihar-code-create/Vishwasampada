@@ -118,11 +118,11 @@ export default function SaveElectricityDialog({ visible, onClose }) {
                 </View>
 
                 <View style={styles.searchWrap}>
-                  <Ionicons name="search-outline" size={16} color="rgba(0,0,0,0.4)" style={styles.searchIcon} />
+                  <Ionicons name="search-outline" size={16} color={COLORS.grey500} style={styles.searchIcon} />
                   <TextInput
                     style={styles.searchInput}
                     placeholder="Search appliances..."
-                    placeholderTextColor="rgba(0,0,0,0.4)"
+                    placeholderTextColor={COLORS.grey500}
                     value={search}
                     onChangeText={setSearch}
                     autoCapitalize="none"
@@ -178,7 +178,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -209,9 +208,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     height: 44,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: COLORS.glassBorder2,
     paddingHorizontal: 14,
     marginBottom: 14,
   },
@@ -257,7 +256,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
   detailScroll: {
     maxHeight: 440,
@@ -291,9 +290,9 @@ const styles = StyleSheet.create({
   statCard: {
     flex: 1,
     borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.1)',
+    borderColor: COLORS.glassBorder2,
     padding: 12,
   },
   statLabel: {
@@ -301,7 +300,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 0.5,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 4,
   },
   statValue: {
@@ -342,6 +341,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 13,
     lineHeight: 18,
-    color: 'rgba(0,0,0,0.75)',
+    color: COLORS.grey300,
   },
 });

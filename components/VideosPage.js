@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import GlassSurface from './GlassSurface';
-import SignInPrompt from './SignInPrompt';
+import AuthModal from './AuthModal';
 import VideoUploadDialog from './VideoUploadDialog';
 import VideoEditDialog from './VideoEditDialog';
 import VideoDetailDialog from './VideoDetailDialog';
@@ -16,6 +16,7 @@ import {
   createVideoPlayOrder,
   deleteVideo,
   fetchVideos,
+  fetchPublicVideos,
   openVideo as openVideoApi,
   verifyVideoPlayPurchase,
 } from '../lib/videos';
@@ -101,6 +102,7 @@ export default function VideosPage({ autoOpenVideoId, onAutoOpenHandled }) {
   const [playingClip, setPlayingClip] = useState(null);
   const [editingVideo, setEditingVideo] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
 
   // Browsing state: either the row-based overview for the active kind
   // filter, or "See All" for one category (NEW_VIDEOS_KEY is the synthetic
@@ -110,9 +112,9 @@ export default function VideosPage({ autoOpenVideoId, onAutoOpenHandled }) {
   const [categoryQuery, setCategoryQuery] = useState('');
 
   useEffect(() => {
-    if (!user) return;
     let cancelled = false;
-    fetchVideos().then(({ videos: list, error: loadError }) => {
+    setLoading(true);
+    (user ? fetchVideos() : fetchPublicVideos()).then(({ videos: list, error: loadError }) => {
       if (cancelled) return;
       setVideos(list);
       setError(loadError ? loadError.message || 'Could not load videos.' : '');
@@ -148,10 +150,6 @@ export default function VideosPage({ autoOpenVideoId, onAutoOpenHandled }) {
     return map;
   }, [filteredVideos, categories]);
 
-  if (!user) {
-    return <SignInPrompt message="Sign in to watch exclusive videos." />;
-  }
-
   const selectedVideo = videos.find((v) => v.id === selectedId) ?? null;
 
   const openDetail = (video) => {
@@ -169,6 +167,10 @@ export default function VideosPage({ autoOpenVideoId, onAutoOpenHandled }) {
   // immediately, same as a book's PDF; a course instead shows the fetched
   // clip list in the detail dialog so the mod's chosen part can be picked.
   const handleWatch = async (video) => {
+    if (!user) {
+      setAuthOpen(true);
+      return;
+    }
     setError('');
     setOpeningId(video.id);
     const { clips: fetchedClips, error: openError } = await openVideoApi(video.id);
@@ -239,6 +241,10 @@ export default function VideosPage({ autoOpenVideoId, onAutoOpenHandled }) {
   // payments policy requires for digital content bought inside the app.
   // A video unlocks permanently, so it's acknowledged, not consumed.
   const handleBuy = async (video) => {
+    if (!user) {
+      setAuthOpen(true);
+      return;
+    }
     setError('');
     setOpeningId(video.id);
 
@@ -345,7 +351,7 @@ export default function VideosPage({ autoOpenVideoId, onAutoOpenHandled }) {
 
       {!!error && <Text style={styles.error}>{error}</Text>}
 
-      {loading && <ActivityIndicator style={styles.loading} color={COLORS.textAccent} />}
+      {loading && <ActivityIndicator style={styles.loading} color={COLORS.grey300} />}
 
       {!loading && activeCategory && (
         <ScrollView showsVerticalScrollIndicator={false}>
@@ -449,6 +455,8 @@ export default function VideosPage({ autoOpenVideoId, onAutoOpenHandled }) {
       />
 
       <VideoPlayerModal clip={playingClip} onClose={() => setPlayingClip(null)} />
+
+      <AuthModal visible={authOpen} onClose={() => setAuthOpen(false)} />
     </View>
   );
 }
@@ -560,7 +568,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#f87171',
+    color: COLORS.grey100,
   },
   loading: {
     marginTop: 20,
@@ -618,6 +626,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontFamily: FONTS.medium,
     fontSize: 11,
-    color: COLORS.textAccent,
+    color: COLORS.grey100,
   },
 });

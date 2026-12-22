@@ -31,7 +31,7 @@ export default function LanguageDialog({ visible, onClose }) {
                 <Text style={[styles.rowLabel, { fontFamily: active ? fonts.bold : fonts.regular }]}>
                   {item.nativeLabel}
                 </Text>
-                {active && <Ionicons name="checkmark-circle" size={20} color={COLORS.crimson} />}
+                {active && <Ionicons name="checkmark-circle" size={20} color={COLORS.grey100} />}
               </Pressable>
             );
           })}
@@ -55,7 +55,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -72,7 +71,7 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 13,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.grey500,
     marginBottom: 16,
   },
   row: {
@@ -81,7 +80,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.08)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   rowLabel: {
     fontSize: 16,

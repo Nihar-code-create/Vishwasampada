@@ -20,7 +20,7 @@ export default function MediaCategoryRow({ title, items, cacheCategory, onPressI
         <Text style={styles.title}>{title}</Text>
         <Pressable style={styles.seeAll} onPress={onSeeAll} hitSlop={8}>
           <Text style={styles.seeAllText}>See All</Text>
-          <Ionicons name="chevron-forward" size={14} color={COLORS.textAccent} />
+          <Ionicons name="chevron-forward" size={14} color={COLORS.grey500} />
         </Pressable>
       </View>
 
@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
   seeAllText: {
     fontFamily: FONTS.semiBold,
     fontSize: 12,
-    color: COLORS.textAccent,
+    color: COLORS.grey500,
   },
   row: {
     gap: 10,
@@ -102,6 +102,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontFamily: FONTS.medium,
     fontSize: 11,
-    color: COLORS.textAccent,
+    color: COLORS.grey100,
   },
 });

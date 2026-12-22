@@ -137,7 +137,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -156,13 +155,13 @@ const styles = StyleSheet.create({
   helperText: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.grey300,
     marginBottom: 16,
   },
   label: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 6,
   },
   packList: {
@@ -176,7 +175,7 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 12,
     paddingHorizontal: 14,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   packSelected: {
     backgroundColor: COLORS.crimson,
@@ -202,7 +201,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   payButton: {

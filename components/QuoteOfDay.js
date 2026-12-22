@@ -121,7 +121,7 @@ export default function QuoteOfDay() {
         {!directorQuote && (
           <Pressable style={styles.refreshButton} onPress={handleRefresh} hitSlop={10}>
             <Animated.View style={iconStyle}>
-              <Ionicons name="refresh-outline" size={19} color={COLORS.crimson} />
+              <Ionicons name="refresh-outline" size={19} color={COLORS.grey300} />
             </Animated.View>
           </Pressable>
         )}
@@ -192,7 +192,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     letterSpacing: 1.2,
     textTransform: 'uppercase',
-    color: COLORS.labelPink,
+    color: COLORS.grey500,
     flex: 1,
   },
   quote: {
@@ -266,7 +266,7 @@ const styles = StyleSheet.create({
   manageText: {
     fontFamily: FONTS.semiBold,
     fontSize: 12,
-    color: COLORS.labelPink,
+    color: COLORS.grey100,
     textDecorationLine: 'underline',
   },
 });

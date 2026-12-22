@@ -67,7 +67,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 320,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -79,7 +78,7 @@ const styles = StyleSheet.create({
   },
   message: {
     fontSize: 13,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
     marginBottom: 18,
   },
   buttonRow: {
@@ -92,7 +91,7 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   cancelText: {
     fontSize: 14,

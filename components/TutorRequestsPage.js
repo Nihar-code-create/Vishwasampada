@@ -68,7 +68,7 @@ export default function TutorRequestsPage() {
                     <Image source={{ uri: r.idPhotoUrl }} style={styles.photo} resizeMode="cover" />
                   ) : (
                     <View style={[styles.photo, styles.photoPlaceholder]}>
-                      <Ionicons name="image-outline" size={20} color="rgba(0,0,0,0.35)" />
+                      <Ionicons name="image-outline" size={20} color={COLORS.grey500} />
                     </View>
                   )}
                   <View style={styles.cardInfo}>
@@ -91,7 +91,7 @@ export default function TutorRequestsPage() {
                     <Text style={styles.detail}>Requested {formatDate(r.requestedAt)}</Text>
                   </View>
                   <View style={[styles.statusBadge, { backgroundColor: `${status.color}22` }]}>
-                    <Text style={[styles.statusBadgeText, { color: status.color }]}>{status.label}</Text>
+                    <Text style={[styles.statusBadgeText, { color: COLORS.grey100 }]}>{status.label}</Text>
                   </View>
                 </View>
 
@@ -103,7 +103,7 @@ export default function TutorRequestsPage() {
                       disabled={actingId === r.id}
                     >
                       {actingId === r.id ? (
-                        <ActivityIndicator color="#dc2626" size="small" />
+                        <ActivityIndicator color={COLORS.grey100} size="small" />
                       ) : (
                         <Text style={styles.denyButtonText}>Deny</Text>
                       )}
@@ -140,12 +140,12 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#f87171',
+    color: COLORS.grey100,
   },
   empty: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
   },
   list: {
     gap: 10,
@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   photoPlaceholder: {
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -180,7 +180,7 @@ const styles = StyleSheet.create({
   detail: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   statusBadge: {
     alignSelf: 'flex-start',
@@ -209,7 +209,7 @@ const styles = StyleSheet.create({
   denyButtonText: {
     fontFamily: FONTS.bold,
     fontSize: 13,
-    color: '#dc2626',
+    color: COLORS.grey100,
   },
   verifyButton: {
     backgroundColor: '#16a34a',

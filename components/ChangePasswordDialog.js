@@ -100,7 +100,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -119,13 +118,13 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   success: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#166534',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   saveButton: {

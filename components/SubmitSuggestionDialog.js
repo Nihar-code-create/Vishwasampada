@@ -74,7 +74,7 @@ export default function SubmitSuggestionDialog({ visible, onClose }) {
             {sent ? (
               <View style={styles.sentWrap}>
                 <View style={styles.sentIcon}>
-                  <Ionicons name="checkmark" size={28} color="#16a34a" />
+                  <Ionicons name="checkmark" size={28} color={COLORS.grey100} />
                 </View>
                 <Text style={styles.sentTitle}>Thanks!</Text>
                 <Text style={styles.sentMessage}>Your suggestion has been sent to our team.</Text>
@@ -101,7 +101,7 @@ export default function SubmitSuggestionDialog({ visible, onClose }) {
                     <TextInput
                       style={[styles.input, styles.messageInput]}
                       placeholder="What should we add or improve?"
-                      placeholderTextColor="rgba(0,0,0,0.4)"
+                      placeholderTextColor={COLORS.grey500}
                       value={message}
                       onChangeText={setMessage}
                       multiline
@@ -140,7 +140,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -167,7 +166,7 @@ const styles = StyleSheet.create({
   input: {
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     fontFamily: FONTS.regular,
     fontSize: 14,
@@ -182,7 +181,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   sendButton: {
@@ -222,7 +221,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 13,
     lineHeight: 19,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
     textAlign: 'center',
     marginBottom: 10,
   },

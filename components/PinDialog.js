@@ -59,7 +59,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 340,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,

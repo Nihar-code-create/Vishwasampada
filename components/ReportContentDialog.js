@@ -97,7 +97,7 @@ export default function ReportContentDialog({
             {sent ? (
               <View style={styles.sentWrap}>
                 <View style={styles.sentIcon}>
-                  <Ionicons name="checkmark" size={28} color="#16a34a" />
+                  <Ionicons name="checkmark" size={28} color={COLORS.grey100} />
                 </View>
                 <Text style={styles.sentTitle}>Report sent</Text>
                 <Text style={styles.sentMessage}>
@@ -145,7 +145,7 @@ export default function ReportContentDialog({
                           <Ionicons
                             name={selected ? 'radio-button-on' : 'radio-button-off'}
                             size={18}
-                            color={selected ? COLORS.textAccent : 'rgba(0,0,0,0.35)'}
+                            color={selected ? COLORS.textAccent : COLORS.grey500}
                           />
                           <Text style={[styles.reasonText, selected && styles.reasonTextSelected]}>
                             {option.label}
@@ -157,7 +157,7 @@ export default function ReportContentDialog({
                     <TextInput
                       style={[styles.input, styles.detailsInput]}
                       placeholder="Anything else we should know? (optional)"
-                      placeholderTextColor="rgba(0,0,0,0.4)"
+                      placeholderTextColor={COLORS.grey500}
                       value={details}
                       onChangeText={setDetails}
                       multiline
@@ -206,7 +206,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -234,7 +233,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 13,
     lineHeight: 19,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
     marginBottom: 14,
   },
   label: {
@@ -252,12 +251,12 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: 'transparent',
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     marginBottom: 6,
   },
   reasonRowSelected: {
     borderColor: COLORS.textAccent,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.accentSoft,
   },
   reasonText: {
     flex: 1,
@@ -270,7 +269,7 @@ const styles = StyleSheet.create({
   },
   input: {
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     fontFamily: FONTS.regular,
     fontSize: 14,
@@ -286,7 +285,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   sendButton: {
@@ -326,7 +325,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 13,
     lineHeight: 19,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
     textAlign: 'center',
     marginBottom: 10,
   },

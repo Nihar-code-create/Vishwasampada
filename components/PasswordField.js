@@ -14,7 +14,7 @@ export default function PasswordField({ placeholder, value, onChangeText, onFocu
       <TextInput
         style={[styles.input, { fontFamily: fonts.regular }]}
         placeholder={placeholder}
-        placeholderTextColor="rgba(0,0,0,0.4)"
+        placeholderTextColor="rgba(255,255,255,0.35)"
         secureTextEntry={!visible}
         autoCapitalize="none"
         value={value}
@@ -25,7 +25,7 @@ export default function PasswordField({ placeholder, value, onChangeText, onFocu
         <Ionicons
           name={visible ? 'eye-off-outline' : 'eye-outline'}
           size={18}
-          color="rgba(0,0,0,0.5)"
+          color={COLORS.grey500}
         />
       </Pressable>
     </View>
@@ -41,7 +41,7 @@ const styles = StyleSheet.create({
   input: {
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     paddingRight: 44,
     fontFamily: FONTS.regular,

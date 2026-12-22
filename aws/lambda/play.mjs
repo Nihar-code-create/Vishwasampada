@@ -147,7 +147,10 @@ export function playProductId(prefix, uuid) {
 // already quoted the old price can still complete that purchase, and
 // verify can tell from the token exactly which price was charged.
 export function playPurchaseOptionId(paise) {
-  return `p_${paise}`;
+  // Play's purchaseOptionId is a distinct ID namespace from productId: it
+  // rejects underscores (productId allows them), accepting only lowercase
+  // letters, digits and hyphens.
+  return `p-${paise}`;
 }
 
 // Play forbids sending a raw account identifier, so the user id is sent as

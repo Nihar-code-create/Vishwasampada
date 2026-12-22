@@ -53,13 +53,13 @@ export default function AppPickerDialog({ excludePackages, onPick, onBack }) {
       <TextInput
         style={styles.searchInput}
         placeholder="Search apps..."
-        placeholderTextColor="rgba(0,0,0,0.4)"
+        placeholderTextColor="rgba(255,255,255,0.35)"
         value={search}
         onChangeText={setSearch}
         autoCapitalize="none"
       />
 
-      {loading && <ActivityIndicator style={styles.loading} color={COLORS.textAccent} />}
+      {loading && <ActivityIndicator style={styles.loading} color={COLORS.grey300} />}
 
       {!!error && !loading && <Text style={styles.error}>{error}</Text>}
 
@@ -82,7 +82,7 @@ export default function AppPickerDialog({ excludePackages, onPick, onBack }) {
               <Text style={styles.rowText} numberOfLines={1}>
                 {app.label}
               </Text>
-              <Ionicons name="add-circle-outline" size={20} color={COLORS.textAccent} />
+              <Ionicons name="add-circle-outline" size={20} color={COLORS.grey300} />
             </Pressable>
           ))}
 
@@ -118,9 +118,9 @@ const styles = StyleSheet.create({
   searchInput: {
     height: 44,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: COLORS.glassBorder2,
     paddingHorizontal: 14,
     fontFamily: FONTS.regular,
     fontSize: 14,
@@ -133,7 +133,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     textAlign: 'center',
     paddingVertical: 20,
   },
@@ -146,7 +146,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   icon: {
     width: 32,
@@ -157,7 +157,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 8,
-    backgroundColor: 'rgba(0,0,0,0.08)',
+    backgroundColor: COLORS.glassTop,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -172,6 +172,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
 });

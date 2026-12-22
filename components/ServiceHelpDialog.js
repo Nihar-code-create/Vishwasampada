@@ -93,7 +93,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 400,
     maxHeight: '80%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -115,7 +114,7 @@ const styles = StyleSheet.create({
   item: {
     paddingVertical: 10,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.08)',
+    borderTopColor: COLORS.glassBorder2,
   },
   question: {
     fontFamily: FONTS.semiBold,
@@ -127,6 +126,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 13,
     lineHeight: 19,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
   },
 });

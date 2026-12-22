@@ -76,7 +76,7 @@ export default function UsernameGate() {
             <TextInput
               style={styles.input}
               placeholder="username"
-              placeholderTextColor="rgba(0,0,0,0.4)"
+              placeholderTextColor={COLORS.grey500}
               value={username}
               onChangeText={(text) => setUsername(text.replace(/\s/g, ''))}
               autoCapitalize="none"
@@ -117,7 +117,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -131,7 +130,7 @@ const styles = StyleSheet.create({
   subtitle: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
     marginBottom: 18,
   },
   inputRow: {
@@ -139,14 +138,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     marginBottom: 10,
   },
   atSign: {
     fontFamily: FONTS.bold,
     fontSize: 14,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginRight: 2,
   },
   input: {
@@ -159,7 +158,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   submitButton: {

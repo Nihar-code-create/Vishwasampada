@@ -130,7 +130,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '80%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -149,12 +148,12 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
   emptyText: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     textAlign: 'center',
     paddingVertical: 20,
   },
@@ -165,7 +164,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 4,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.08)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   rowAim: {
     fontFamily: FONTS.semiBold,
@@ -175,14 +174,14 @@ const styles = StyleSheet.create({
   rowDate: {
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
     marginTop: 2,
   },
   levelDetailsBox: {
     marginTop: 14,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
   },
   sectionTitle: {
     fontFamily: FONTS.bold,
@@ -209,7 +208,7 @@ const styles = StyleSheet.create({
   levelDetailMeta: {
     fontFamily: FONTS.medium,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
   },
   extraInfoText: {
     fontFamily: FONTS.medium,

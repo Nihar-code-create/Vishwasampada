@@ -165,9 +165,9 @@ export default function MyQuotationsDialog({ visible, quotes, onClose, onChanged
                                 disabled={deletingId === item.id}
                               >
                                 {deletingId === item.id ? (
-                                  <ActivityIndicator size="small" color={COLORS.crimson} />
+                                  <ActivityIndicator size="small" color={COLORS.grey300} />
                                 ) : (
-                                  <Ionicons name="trash-outline" size={17} color={COLORS.crimson} />
+                                  <Ionicons name="trash-outline" size={17} color={COLORS.grey300} />
                                 )}
                               </Pressable>
                             </View>
@@ -211,7 +211,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     maxHeight: '80%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -230,13 +229,13 @@ const styles = StyleSheet.create({
   empty: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     paddingVertical: 12,
   },
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   list: {
@@ -245,7 +244,7 @@ const styles = StyleSheet.create({
   row: {
     paddingVertical: 12,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.08)',
+    borderTopColor: COLORS.glassBorder2,
   },
   quoteText: {
     fontFamily: FONTS.medium,
@@ -277,9 +276,9 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 80,
     borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: 'rgba(255,255,255,0.18)',
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontFamily: FONTS.regular,
@@ -292,7 +291,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-end',
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.4)',
+    color: 'rgba(255,255,255,0.4)',
   },
   editActions: {
     flexDirection: 'row',
@@ -305,7 +304,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: 'rgba(255,255,255,0.08)',
   },
   cancelText: {
     fontFamily: FONTS.semiBold,

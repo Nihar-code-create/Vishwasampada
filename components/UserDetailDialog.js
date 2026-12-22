@@ -181,7 +181,7 @@ export default function UserDetailDialog({ visible, user, isAdmin, onClose, onAp
                   <View style={[styles.dot, { backgroundColor: currentRoleInfo.color }]} />
                   <Text style={styles.dropdownText}>{currentRoleInfo.label}</Text>
                 </View>
-                <Ionicons name={dropdownOpen ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
+                <Ionicons name={dropdownOpen ? 'chevron-up' : 'chevron-down'} size={16} color={COLORS.grey500} />
               </Pressable>
             ) : (
               <View style={styles.dropdown}>
@@ -206,7 +206,7 @@ export default function UserDetailDialog({ visible, user, isAdmin, onClose, onAp
                     <View style={[styles.dot, { backgroundColor: role.color }]} />
                     <Text style={styles.dropdownRowText}>{role.label}</Text>
                     {role.key === selectedRole && (
-                      <Ionicons name="checkmark" size={16} color={COLORS.textAccent} style={styles.checkIcon} />
+                      <Ionicons name="checkmark" size={16} color={COLORS.grey100} style={styles.checkIcon} />
                     )}
                   </Pressable>
                 ))}
@@ -228,7 +228,7 @@ export default function UserDetailDialog({ visible, user, isAdmin, onClose, onAp
                         ]}
                         onPress={() => setRestrictionType(opt.key)}
                       >
-                        <Text style={[styles.restrictionPillText, active && { color: opt.color }]}>{opt.label}</Text>
+                        <Text style={[styles.restrictionPillText, active && { color: COLORS.grey100 }]}>{opt.label}</Text>
                       </Pressable>
                     );
                   })}
@@ -239,7 +239,7 @@ export default function UserDetailDialog({ visible, user, isAdmin, onClose, onAp
                     <TextInput
                       style={styles.suspendHoursInput}
                       placeholder="Hours"
-                      placeholderTextColor="rgba(0,0,0,0.4)"
+                      placeholderTextColor={COLORS.grey500}
                       keyboardType="number-pad"
                       value={suspendHours}
                       onChangeText={setSuspendHours}
@@ -276,7 +276,7 @@ export default function UserDetailDialog({ visible, user, isAdmin, onClose, onAp
                 disabled={deleting}
               >
                 {deleting ? (
-                  <ActivityIndicator color="#b91c1c" />
+                  <ActivityIndicator color={COLORS.grey100} />
                 ) : (
                   <Text style={styles.deleteButtonText}>Delete Account</Text>
                 )}
@@ -288,7 +288,7 @@ export default function UserDetailDialog({ visible, user, isAdmin, onClose, onAp
                 row - they already have Block/Suspend/Delete above. */}
             {!isSelf && !isAdmin && (
               <Pressable style={styles.reportLink} onPress={() => setReportOpen(true)} hitSlop={8}>
-                <Ionicons name="flag-outline" size={13} color="#b91c1c" />
+                <Ionicons name="flag-outline" size={13} color={COLORS.grey300} />
                 <Text style={styles.reportLinkText}>Report this user</Text>
               </Pressable>
             )}
@@ -336,7 +336,7 @@ const styles = StyleSheet.create({
   reportLinkText: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey300,
   },
   centerWrap: {
     flex: 1,
@@ -347,7 +347,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -380,7 +379,7 @@ const styles = StyleSheet.create({
   identityEmail: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginTop: 2,
   },
   detailRow: {
@@ -389,12 +388,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 8,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.08)',
+    borderTopColor: COLORS.glassBorder2,
   },
   detailLabel: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   detailValue: {
     flex: 1,
@@ -410,7 +409,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 6,
   },
   dropdown: {
@@ -419,9 +418,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: COLORS.glassBorder2,
     paddingHorizontal: 14,
   },
   dropdownValue: {
@@ -437,10 +436,10 @@ const styles = StyleSheet.create({
   dropdownPanel: {
     marginTop: 8,
     borderRadius: 14,
-    backgroundColor: '#ffffff',
+    backgroundColor: COLORS.bgElevated2,
     overflow: 'hidden',
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: COLORS.glassBorder2,
   },
   dropdownRow: {
     flexDirection: 'row',
@@ -449,7 +448,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   dropdownRowText: {
     flex: 1,
@@ -468,7 +467,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginTop: 12,
   },
   restrictionRow: {
@@ -481,7 +480,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.05)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
     borderColor: 'transparent',
   },
@@ -501,9 +500,9 @@ const styles = StyleSheet.create({
     height: 40,
     borderRadius: 10,
     paddingHorizontal: 12,
-    backgroundColor: 'rgba(0,0,0,0.05)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: COLORS.glassBorder2,
     fontFamily: FONTS.medium,
     fontSize: 14,
     color: COLORS.textPrimary,
@@ -511,7 +510,7 @@ const styles = StyleSheet.create({
   suspendHoursHint: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   applyButton: {
     marginTop: 16,
@@ -540,6 +539,6 @@ const styles = StyleSheet.create({
   deleteButtonText: {
     fontFamily: FONTS.semiBold,
     fontSize: 14,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
 });

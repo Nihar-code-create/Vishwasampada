@@ -58,7 +58,7 @@ export default function SchoolPicker({ selected, onSelect, onClear, onFocus, pla
       <TextInput
         style={styles.input}
         placeholder={placeholder}
-        placeholderTextColor="rgba(0,0,0,0.4)"
+        placeholderTextColor="rgba(255,255,255,0.4)"
         value={query}
         onChangeText={handleChangeText}
         onFocus={() => {
@@ -102,7 +102,7 @@ const styles = StyleSheet.create({
   input: {
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     fontFamily: FONTS.regular,
     fontSize: 14,
@@ -113,12 +113,14 @@ const styles = StyleSheet.create({
     marginLeft: 4,
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
   panel: {
     marginTop: 4,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.97)',
+    backgroundColor: COLORS.bgElevated2,
+    borderWidth: 1,
+    borderColor: COLORS.glassBorder2,
     overflow: 'hidden',
     maxHeight: 240,
   },
@@ -129,7 +131,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   resultName: {
     fontFamily: FONTS.medium,
@@ -140,7 +142,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
   empty: {
     paddingVertical: 12,
@@ -148,6 +150,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
 });

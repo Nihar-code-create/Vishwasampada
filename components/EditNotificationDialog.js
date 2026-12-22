@@ -75,7 +75,7 @@ export default function EditNotificationDialog({ visible, notification, onClose 
             <TextInput
               style={styles.messageInput}
               placeholder="Write the notification..."
-              placeholderTextColor="rgba(0,0,0,0.4)"
+              placeholderTextColor={COLORS.grey500}
               value={message}
               onChangeText={setMessage}
               multiline
@@ -114,7 +114,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -135,15 +134,15 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 6,
   },
   messageInput: {
     minHeight: 90,
     borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: COLORS.glassBorder2,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontFamily: FONTS.regular,
@@ -154,7 +153,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginTop: 12,
   },
   saveButton: {

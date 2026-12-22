@@ -25,7 +25,7 @@ export default function BackendUnavailableScreen({ onRetry, retrying }) {
       <View style={styles.content}>
         <GlassSurface style={styles.card} contentStyle={styles.cardContent} radius={24}>
           <View style={styles.iconWrap}>
-            <Ionicons name="cloud-offline-outline" size={28} color={COLORS.crimson} />
+            <Ionicons name="cloud-offline-outline" size={28} color={COLORS.grey100} />
           </View>
 
           <Text style={styles.title}>Can't reach Vishwasampada</Text>

@@ -196,7 +196,7 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
               <TextInput
                 style={styles.input}
                 placeholder="Title"
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor="rgba(255,255,255,0.35)"
                 value={title}
                 onChangeText={setTitle}
                 onFocus={() => { setLanguageOpen(false); setCategoryOpen(false); }}
@@ -205,7 +205,7 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
               <TextInput
                 style={[styles.input, styles.multiline]}
                 placeholder="Description"
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor="rgba(255,255,255,0.35)"
                 multiline
                 value={description}
                 onChangeText={setDescription}
@@ -218,7 +218,7 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
                     <Text style={language ? styles.languageValue : styles.languagePlaceholder}>
                       {language || 'Language'}
                     </Text>
-                    <Ionicons name={languageOpen ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
+                    <Ionicons name={languageOpen ? 'chevron-up' : 'chevron-down'} size={16} color={COLORS.grey500} />
                   </View>
                 </Pressable>
                 {languageOpen && (
@@ -245,7 +245,7 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
                 <TextInput
                   style={styles.input}
                   placeholder="Category (e.g. Educational, Motivational, Story)"
-                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  placeholderTextColor="rgba(255,255,255,0.35)"
                   value={category}
                   onChangeText={(text) => {
                     setCategory(text);
@@ -303,7 +303,7 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
                 <TextInput
                   style={styles.input}
                   placeholder="Price (₹)"
-                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  placeholderTextColor="rgba(255,255,255,0.35)"
                   keyboardType="decimal-pad"
                   value={price}
                   onChangeText={setPrice}
@@ -314,7 +314,7 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
               <TextInput
                 style={styles.input}
                 placeholder="Download price (₹) — leave blank to not allow downloads"
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor="rgba(255,255,255,0.35)"
                 keyboardType="decimal-pad"
                 value={downloadPrice}
                 onChangeText={setDownloadPrice}
@@ -329,7 +329,7 @@ export default function BookEditDialog({ visible, book, onClose, onSaved }) {
                       {coverProgress !== null ? (
                         <CircularProgress progress={coverProgress} size={20} />
                       ) : (
-                        <ActivityIndicator size="small" color="rgba(0,0,0,0.6)" />
+                        <ActivityIndicator size="small" color={COLORS.grey300} />
                       )}
                     </View>
                   )}
@@ -374,7 +374,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -396,7 +395,7 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontFamily: FONTS.regular,
@@ -424,13 +423,13 @@ const styles = StyleSheet.create({
   languagePlaceholder: {
     fontFamily: FONTS.regular,
     fontSize: 14,
-    color: 'rgba(0,0,0,0.4)',
+    color: COLORS.grey500,
   },
   suggestions: {
     marginTop: 4,
     marginBottom: 10,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: COLORS.bgElevated2,
     overflow: 'hidden',
   },
   languageList: {
@@ -440,7 +439,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   suggestionText: {
     fontFamily: FONTS.regular,
@@ -449,7 +448,7 @@ const styles = StyleSheet.create({
   },
   tabs: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     borderRadius: 12,
     padding: 4,
     marginBottom: 10,
@@ -463,7 +462,7 @@ const styles = StyleSheet.create({
   tabText: {
     fontFamily: FONTS.semiBold,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   tabTextActive: {
     color: COLORS.textPrimary,
@@ -474,7 +473,7 @@ const styles = StyleSheet.create({
     gap: 10,
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.15)',
+    borderColor: COLORS.glassBorder2,
     borderStyle: 'dashed',
     paddingHorizontal: 10,
     paddingVertical: 8,
@@ -483,7 +482,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 8,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -493,7 +492,7 @@ const styles = StyleSheet.create({
   },
   coverThumbOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(255,255,255,0.55)',
+    backgroundColor: 'rgba(26,25,23,0.6)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -501,7 +500,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
   },
   footer: {
     paddingTop: 12,
@@ -509,7 +508,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   saveButton: {

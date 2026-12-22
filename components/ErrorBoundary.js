@@ -99,7 +99,7 @@ const styles = StyleSheet.create({
   devMessage: {
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: '#f87171',
+    color: COLORS.grey100,
   },
   stack: {
     fontFamily: FONTS.regular,

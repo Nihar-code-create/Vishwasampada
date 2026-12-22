@@ -81,24 +81,24 @@ export default function ManageCategoriesDialog({ visible, categories, onRename, 
                         onChangeText={setDraftName}
                         autoFocus
                         placeholder="Category name"
-                        placeholderTextColor="rgba(0,0,0,0.4)"
+                        placeholderTextColor="rgba(255,255,255,0.4)"
                       />
                       <Pressable style={styles.iconButton} onPress={handleSave} disabled={saving} hitSlop={8}>
                         {saving ? (
-                          <ActivityIndicator size="small" color="#16a34a" />
+                          <ActivityIndicator size="small" color={COLORS.grey100} />
                         ) : (
-                          <Ionicons name="checkmark" size={18} color="#16a34a" />
+                          <Ionicons name="checkmark" size={18} color={COLORS.grey100} />
                         )}
                       </Pressable>
                       <Pressable style={styles.iconButton} onPress={cancelEdit} disabled={saving} hitSlop={8}>
-                        <Ionicons name="close" size={18} color="rgba(0,0,0,0.5)" />
+                        <Ionicons name="close" size={18} color="rgba(255,255,255,0.5)" />
                       </Pressable>
                     </>
                   ) : (
                     <>
                       <Text style={styles.rowText}>{category}</Text>
                       <Pressable style={styles.iconButton} onPress={() => startEdit(category)} hitSlop={8}>
-                        <Ionicons name="pencil-outline" size={16} color="rgba(0,0,0,0.55)" />
+                        <Ionicons name="pencil-outline" size={16} color="rgba(255,255,255,0.55)" />
                       </Pressable>
                     </>
                   )}
@@ -129,7 +129,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 400,
     maxHeight: '75%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -148,7 +147,7 @@ const styles = StyleSheet.create({
   helperText: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 14,
   },
   row: {
@@ -157,7 +156,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 10,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.08)',
+    borderTopColor: COLORS.glassBorder2,
   },
   rowText: {
     flex: 1,
@@ -169,7 +168,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 38,
     borderRadius: 10,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 12,
     fontFamily: FONTS.regular,
     fontSize: 14,
@@ -184,7 +183,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginTop: 10,
   },
 });

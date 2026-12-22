@@ -60,7 +60,7 @@ export default function ServiceRegistrationsDialog({ visible, service, onClose }
             </Pressable>
           </View>
 
-          {loading && <ActivityIndicator style={styles.loading} color={COLORS.textAccent} />}
+          {loading && <ActivityIndicator style={styles.loading} color={COLORS.grey300} />}
 
           {!!error && <Text style={styles.error}>{error}</Text>}
 
@@ -110,7 +110,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '75%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -134,12 +133,12 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
   empty: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     textAlign: 'center',
     paddingVertical: 20,
   },
@@ -152,7 +151,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   rowText: {
     flex: 1,
@@ -165,7 +164,7 @@ const styles = StyleSheet.create({
   rowKind: {
     fontFamily: FONTS.medium,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginTop: 2,
   },
 });

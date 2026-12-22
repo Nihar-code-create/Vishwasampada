@@ -334,7 +334,7 @@ export default function WaterReminderDialog({ visible, onClose }) {
 
                   <View style={styles.linkRow}>
                     <Pressable style={styles.editLink} onPress={startEdit}>
-                      <Ionicons name="create-outline" size={14} color={COLORS.textAccent} />
+                      <Ionicons name="create-outline" size={14} color={COLORS.grey300} />
                       <Text style={styles.editLinkText}>Edit</Text>
                     </Pressable>
 
@@ -350,7 +350,7 @@ export default function WaterReminderDialog({ visible, onClose }) {
                           await saveSettings(updated);
                         }}
                       >
-                        <Ionicons name="phone-portrait-outline" size={14} color={COLORS.textAccent} />
+                        <Ionicons name="phone-portrait-outline" size={14} color={COLORS.grey300} />
                         <Text style={styles.editLinkText}>Full-screen alarm</Text>
                       </Pressable>
                     )}
@@ -405,7 +405,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -434,7 +433,7 @@ const styles = StyleSheet.create({
   hint: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     textAlign: 'center',
     marginBottom: 14,
   },
@@ -456,7 +455,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   chipActive: {
     backgroundColor: COLORS.textAccent,
@@ -472,7 +471,7 @@ const styles = StyleSheet.create({
   previewText: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.grey500,
     textAlign: 'center',
     marginBottom: 16,
   },
@@ -481,12 +480,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   summaryLabel: {
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   summaryValue: {
     fontFamily: FONTS.semiBold,
@@ -509,12 +508,12 @@ const styles = StyleSheet.create({
   editLinkText: {
     fontFamily: FONTS.bold,
     fontSize: 13,
-    color: COLORS.textAccent,
+    color: COLORS.grey300,
   },
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     textAlign: 'center',
     marginBottom: 10,
   },
@@ -542,6 +541,6 @@ const styles = StyleSheet.create({
   turnOffText: {
     fontFamily: FONTS.bold,
     fontSize: 14,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
 });

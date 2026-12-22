@@ -75,7 +75,7 @@ export default function UserProfileDialog({ visible, userId, onClose }) {
             </Pressable>
           </View>
 
-          {loading && <ActivityIndicator style={styles.loading} color={COLORS.textAccent} />}
+          {loading && <ActivityIndicator style={styles.loading} color={COLORS.grey300} />}
 
           {!!error && <Text style={styles.error}>{error}</Text>}
 
@@ -123,7 +123,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -145,7 +144,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
   identityRow: {
     alignItems: 'center',
@@ -160,7 +159,7 @@ const styles = StyleSheet.create({
   privateNote: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     textAlign: 'center',
     paddingVertical: 8,
   },
@@ -173,12 +172,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 8,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.08)',
+    borderTopColor: COLORS.glassBorder2,
   },
   detailLabel: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   detailValue: {
     flex: 1,

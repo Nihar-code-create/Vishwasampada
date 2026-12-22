@@ -255,7 +255,7 @@ export default function NotificationsPage() {
           {(notifications.length > 0 || sentNotifications.length > 0) && (
             <Pressable onPress={() => setClearConfirmOpen(true)} style={styles.toolbarButtonWrap}>
               <GlassSurface radius={10} intensity={40} contentStyle={styles.toolbarButton}>
-                <Ionicons name="trash-outline" size={16} color="#b91c1c" />
+                <Ionicons name="trash-outline" size={16} color={COLORS.grey300} />
                 <Text style={[styles.toolbarButtonText, styles.clearButtonText]}>Clear Notifications</Text>
               </GlassSurface>
             </Pressable>
@@ -267,7 +267,7 @@ export default function NotificationsPage() {
         <View style={styles.actionErrorRow}>
           <Text style={styles.actionErrorText}>{actionError}</Text>
           <Pressable onPress={() => setActionError('')} hitSlop={8}>
-            <Ionicons name="close" size={14} color="#b91c1c" />
+            <Ionicons name="close" size={14} color={COLORS.grey300} />
           </Pressable>
         </View>
       )}
@@ -309,7 +309,7 @@ export default function NotificationsPage() {
                     hitSlop={8}
                     style={styles.reportClearButton}
                   >
-                    <Ionicons name="checkmark-done-outline" size={15} color="rgba(0,0,0,0.55)" />
+                    <Ionicons name="checkmark-done-outline" size={15} color={COLORS.grey300} />
                     <Text style={styles.reportClearText}>Mark reviewed</Text>
                   </Pressable>
                 </GlassSurface>
@@ -361,7 +361,7 @@ export default function NotificationsPage() {
                       </Text>
                       <Text style={styles.time}>{timeAgo(r.createdAt)}</Text>
                     </View>
-                    <Ionicons name="chevron-forward" size={18} color="rgba(0,0,0,0.35)" />
+                    <Ionicons name="chevron-forward" size={18} color={COLORS.grey500} />
                   </GlassSurface>
                 </Pressable>
               ))}
@@ -386,10 +386,10 @@ export default function NotificationsPage() {
                 {isAdmin && (
                   <View style={styles.cardActions}>
                     <Pressable onPress={() => setEditingNotification(n)} hitSlop={8} style={styles.cardActionButton}>
-                      <Ionicons name="pencil-outline" size={15} color="rgba(0,0,0,0.55)" />
+                      <Ionicons name="pencil-outline" size={15} color={COLORS.grey300} />
                     </Pressable>
                     <Pressable onPress={() => handleDelete(n.id)} hitSlop={8} style={styles.cardActionButton}>
-                      <Ionicons name="trash-outline" size={15} color="#b91c1c" />
+                      <Ionicons name="trash-outline" size={15} color={COLORS.grey300} />
                     </Pressable>
                   </View>
                 )}
@@ -448,7 +448,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
     textTransform: 'uppercase',
     color: COLORS.textPrimary,
-    backgroundColor: 'rgba(0,0,0,0.08)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 7,
@@ -458,14 +458,14 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.semiBold,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
   reportExcerpt: {
     fontFamily: FONTS.regular,
     fontSize: 11,
     lineHeight: 16,
-    color: 'rgba(0,0,0,0.55)',
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    color: COLORS.grey300,
+    backgroundColor: COLORS.glassTop,
     borderRadius: 10,
     padding: 10,
     marginTop: 8,
@@ -480,7 +480,7 @@ const styles = StyleSheet.create({
   reportClearText: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.grey300,
   },
   container: {
     gap: 14,
@@ -499,7 +499,7 @@ const styles = StyleSheet.create({
   tabButtonText: {
     fontFamily: FONTS.semiBold,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   tabButtonTextActive: {
     color: COLORS.textPrimary,
@@ -525,7 +525,7 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   clearButtonText: {
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
   actionErrorRow: {
     flexDirection: 'row',
@@ -543,7 +543,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
   list: {
     gap: 10,
@@ -561,7 +561,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
     fontFamily: FONTS.semiBold,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.grey300,
   },
   cardFooter: {
     marginTop: 6,
@@ -572,7 +572,7 @@ const styles = StyleSheet.create({
   time: {
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
   cardActions: {
     flexDirection: 'row',
@@ -584,7 +584,7 @@ const styles = StyleSheet.create({
   empty: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   loading: {
     marginTop: 20,

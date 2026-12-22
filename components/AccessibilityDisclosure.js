@@ -61,7 +61,7 @@ export default function AccessibilityDisclosure({ onAccept, onCancel }) {
         {POINTS.map((point) => (
           <View key={point.title} style={styles.point}>
             <View style={styles.pointIcon}>
-              <Ionicons name={point.icon} size={16} color={COLORS.violet} />
+              <Ionicons name={point.icon} size={16} color={COLORS.grey300} />
             </View>
             <View style={styles.pointBody}>
               <Text style={styles.pointTitle}>{point.title}</Text>

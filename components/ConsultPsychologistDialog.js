@@ -45,7 +45,7 @@ function RequestForm({ form, update, error, onClose, onReview }) {
           <TextInput
             style={styles.input}
             placeholder="Name"
-            placeholderTextColor="rgba(0,0,0,0.4)"
+            placeholderTextColor="rgba(255,255,255,0.35)"
             value={form.name}
             onChangeText={update('name')}
           />
@@ -53,7 +53,7 @@ function RequestForm({ form, update, error, onClose, onReview }) {
           <TextInput
             style={styles.input}
             placeholder="Phone number"
-            placeholderTextColor="rgba(0,0,0,0.4)"
+            placeholderTextColor="rgba(255,255,255,0.35)"
             keyboardType="phone-pad"
             value={form.mobileNumber}
             onChangeText={update('mobileNumber')}
@@ -62,7 +62,7 @@ function RequestForm({ form, update, error, onClose, onReview }) {
           <TextInput
             style={[styles.input, styles.problemInput]}
             placeholder="Describe your problem"
-            placeholderTextColor="rgba(0,0,0,0.4)"
+            placeholderTextColor="rgba(255,255,255,0.35)"
             value={form.problem}
             onChangeText={update('problem')}
             multiline
@@ -134,7 +134,7 @@ function SentConfirmation({ onDone }) {
   return (
     <View style={styles.sentWrap}>
       <View style={styles.sentIcon}>
-        <Ionicons name="checkmark" size={28} color="#16a34a" />
+        <Ionicons name="checkmark" size={28} color={COLORS.grey100} />
       </View>
       <Text style={styles.sentTitle}>Request sent</Text>
       <Text style={styles.sentMessage}>
@@ -257,7 +257,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -284,7 +283,7 @@ const styles = StyleSheet.create({
   input: {
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     fontFamily: FONTS.regular,
     fontSize: 14,
@@ -299,7 +298,7 @@ const styles = StyleSheet.create({
   reviewHint: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.grey300,
     marginBottom: 14,
   },
   reviewRow: {
@@ -307,7 +306,7 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     marginBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.08)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   reviewRowLast: {
     borderBottomWidth: 0,
@@ -318,7 +317,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 0.4,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.4)',
+    color: COLORS.grey500,
   },
   reviewValue: {
     fontFamily: FONTS.medium,
@@ -340,7 +339,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 14,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   editButtonText: {
     fontFamily: FONTS.bold,
@@ -350,7 +349,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   sendButton: {
@@ -390,7 +389,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 13,
     lineHeight: 19,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
     textAlign: 'center',
     marginBottom: 10,
   },

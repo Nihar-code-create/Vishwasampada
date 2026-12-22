@@ -163,7 +163,7 @@ export default function ScreenTimeDialog({ visible, onClose }) {
             <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
               {!available ? (
                 <View style={styles.gateCard}>
-                  <Ionicons name="hourglass-outline" size={28} color={COLORS.textAccent} />
+                  <Ionicons name="hourglass-outline" size={28} color={COLORS.grey500} />
                   <Text style={styles.gateText}>Screen time monitoring will be shown from tomorrow.</Text>
                   <Text style={styles.gateSubtext}>
                     We've started tracking your app usage today — come back tomorrow to see your first numbers.
@@ -252,7 +252,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -293,9 +292,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     borderRadius: 16,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.1)',
+    borderColor: COLORS.glassBorder2,
     padding: 24,
   },
   gateText: {
@@ -307,14 +306,14 @@ const styles = StyleSheet.create({
   gateSubtext: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     textAlign: 'center',
   },
   totalCard: {
     borderRadius: 16,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.1)',
+    borderColor: COLORS.glassBorder2,
     padding: 16,
     alignItems: 'center',
     marginBottom: 14,
@@ -324,7 +323,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 0.8,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 4,
   },
   totalValue: {
@@ -348,7 +347,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 26,
     borderRadius: 13,
-    backgroundColor: 'rgba(0,0,0,0.15)',
+    backgroundColor: COLORS.glassTop,
     padding: 3,
     justifyContent: 'center',
   },
@@ -367,15 +366,15 @@ const styles = StyleSheet.create({
   chartLoading: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
     textAlign: 'center',
     paddingVertical: 20,
   },
   chartCard: {
     borderRadius: 16,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.1)',
+    borderColor: COLORS.glassBorder2,
     padding: 14,
     marginTop: 10,
     marginBottom: 16,
@@ -389,13 +388,13 @@ const styles = StyleSheet.create({
     width: 34,
     fontFamily: FONTS.medium,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   chartRowTrack: {
     flex: 1,
     height: 14,
     borderRadius: 7,
-    backgroundColor: 'rgba(0,0,0,0.08)',
+    backgroundColor: COLORS.glassTop,
     overflow: 'hidden',
     marginHorizontal: 8,
   },
@@ -423,9 +422,9 @@ const styles = StyleSheet.create({
     gap: 10,
     padding: 12,
     borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.1)',
+    borderColor: COLORS.glassBorder2,
     marginBottom: 10,
   },
   appIdentity: {
@@ -438,7 +437,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 8,
-    backgroundColor: 'rgba(0,0,0,0.08)',
+    backgroundColor: COLORS.glassTop,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -458,12 +457,12 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     textAlign: 'center',
     paddingVertical: 12,
   },

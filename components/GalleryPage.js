@@ -4,12 +4,17 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import GlassSurface from './GlassSurface';
-import SignInPrompt from './SignInPrompt';
 import ConfirmDialog from './ConfirmDialog';
 import ImageViewerModal from './ImageViewerModal';
 import { COLORS, FONTS } from '../constants/theme';
 import { useAuth } from '../contexts/AuthContext';
-import { deleteGalleryPhoto, fetchGalleryPhotos, reorderGalleryPhotos, uploadGalleryPhoto } from '../lib/gallery';
+import {
+  deleteGalleryPhoto,
+  fetchGalleryPhotos,
+  fetchPublicGalleryPhotos,
+  reorderGalleryPhotos,
+  uploadGalleryPhoto,
+} from '../lib/gallery';
 import { useCachedUri } from '../lib/mediaCache';
 
 const CONTENT_MAX_WIDTH = 640;
@@ -188,9 +193,9 @@ export default function GalleryPage({ autoOpenPhotoId, onAutoOpenHandled }) {
   }, [photos]);
 
   useEffect(() => {
-    if (!user) return;
     let cancelled = false;
-    fetchGalleryPhotos().then(({ photos: list, error: loadError }) => {
+    setLoading(true);
+    (user ? fetchGalleryPhotos() : fetchPublicGalleryPhotos()).then(({ photos: list, error: loadError }) => {
       if (cancelled) return;
       setPhotos(list);
       setError(loadError ? loadError.message || 'Could not load the gallery.' : '');
@@ -209,10 +214,6 @@ export default function GalleryPage({ autoOpenPhotoId, onAutoOpenHandled }) {
     onAutoOpenHandled?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoOpenPhotoId, photos]);
-
-  if (!user) {
-    return <SignInPrompt message="Sign in to view the gallery." />;
-  }
 
   const handleUpload = async () => {
     setError('');
@@ -355,7 +356,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#f87171',
+    color: COLORS.grey100,
   },
   loading: {
     marginTop: 20,

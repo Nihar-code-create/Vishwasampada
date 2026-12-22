@@ -37,7 +37,7 @@ export default function DailyLimitPicker({ value, restricted, open, onToggle, on
   if (restricted) {
     return (
       <View style={[styles.pill, styles.pillBlocked]}>
-        <Ionicons name="lock-closed" size={12} color="#b91c1c" />
+        <Ionicons name="lock-closed" size={12} color={COLORS.grey100} />
         <Text style={styles.pillBlockedText}>Blocked</Text>
       </View>
     );
@@ -53,7 +53,7 @@ export default function DailyLimitPicker({ value, restricted, open, onToggle, on
         }}
       >
         <Text style={styles.pillText}>{formatMinutes(value)}</Text>
-        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={14} color="rgba(0,0,0,0.5)" />
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={14} color={COLORS.grey500} />
       </Pressable>
 
       {open && (
@@ -68,7 +68,7 @@ export default function DailyLimitPicker({ value, restricted, open, onToggle, on
                 <Text style={[styles.optionText, mins === value && styles.optionTextActive]}>
                   {formatMinutes(mins)}
                 </Text>
-                {mins === value && <Ionicons name="checkmark" size={14} color={COLORS.textAccent} />}
+                {mins === value && <Ionicons name="checkmark" size={14} color={COLORS.grey100} />}
               </Pressable>
             ))}
           </ScrollView>
@@ -80,7 +80,7 @@ export default function DailyLimitPicker({ value, restricted, open, onToggle, on
               <TextInput
                 style={styles.customInput}
                 placeholder="Minutes"
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor="rgba(255,255,255,0.35)"
                 keyboardType="number-pad"
                 value={customText}
                 onChangeText={setCustomText}
@@ -88,13 +88,13 @@ export default function DailyLimitPicker({ value, restricted, open, onToggle, on
                 autoFocus
               />
               <Pressable style={styles.customConfirm} onPress={submitCustom} hitSlop={8}>
-                <Ionicons name="checkmark" size={16} color={COLORS.textAccent} />
+                <Ionicons name="checkmark" size={16} color={COLORS.grey100} />
               </Pressable>
             </View>
           ) : (
             <Pressable style={styles.option} onPress={() => setCustomOpen(true)}>
               <Text style={styles.optionText}>Custom…</Text>
-              <Ionicons name="create-outline" size={14} color="rgba(0,0,0,0.4)" />
+              <Ionicons name="create-outline" size={14} color={COLORS.grey500} />
             </Pressable>
           )}
 
@@ -108,7 +108,7 @@ export default function DailyLimitPicker({ value, restricted, open, onToggle, on
             }}
           >
             <Text style={styles.restrictText}>Block app</Text>
-            <Ionicons name="lock-closed-outline" size={14} color="#b91c1c" />
+            <Ionicons name="lock-closed-outline" size={14} color={COLORS.grey100} />
           </Pressable>
         </View>
       )}
@@ -127,7 +127,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 10,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   pillText: {
     fontFamily: FONTS.semiBold,
@@ -135,12 +135,12 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   pillBlocked: {
-    backgroundColor: 'rgba(185,28,28,0.1)',
+    backgroundColor: 'rgba(229,72,77,0.14)',
   },
   pillBlockedText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
   dropdown: {
     position: 'absolute',
@@ -149,9 +149,9 @@ const styles = StyleSheet.create({
     marginTop: 4,
     width: 170,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
+    backgroundColor: COLORS.bgElevated2,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.14)',
+    borderColor: COLORS.glassBorder2,
     overflow: 'hidden',
     zIndex: 20,
     elevation: 20,
@@ -161,7 +161,7 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
-    backgroundColor: 'rgba(0,0,0,0.08)',
+    backgroundColor: COLORS.glassBorder2,
   },
   option: {
     flexDirection: 'row',
@@ -170,7 +170,7 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     paddingHorizontal: 12,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   optionText: {
     fontFamily: FONTS.medium,
@@ -178,13 +178,13 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   optionTextActive: {
-    color: COLORS.textAccent,
+    color: COLORS.grey100,
     fontFamily: FONTS.bold,
   },
   restrictText: {
     fontFamily: FONTS.semiBold,
     fontSize: 13,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
   customRow: {
     flexDirection: 'row',
@@ -197,7 +197,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 32,
     borderRadius: 8,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 10,
     fontFamily: FONTS.medium,
     fontSize: 13,
@@ -209,6 +209,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
 });

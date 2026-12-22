@@ -32,7 +32,7 @@ export default function StreakInfoDialog({ visible, onClose }) {
           >
             <View style={styles.header}>
               <View style={styles.headerTitleRow}>
-                <Ionicons name="flame" size={20} color={COLORS.mango} />
+                <Ionicons name="flame" size={20} color={COLORS.grey100} />
                 <Text style={styles.title}>How Streaks Work</Text>
               </View>
               <Pressable onPress={onClose} hitSlop={10}>
@@ -78,7 +78,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 400,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -117,7 +116,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 13,
     lineHeight: 19,
-    color: 'rgba(0,0,0,0.65)',
+    color: COLORS.grey300,
   },
   gotItButton: {
     marginTop: 8,

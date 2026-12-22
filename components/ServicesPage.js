@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import GlassSurface from './GlassSurface';
-import SignInPrompt from './SignInPrompt';
+import AuthModal from './AuthModal';
 import ServiceUploadDialog from './ServiceUploadDialog';
 import ServiceEditDialog from './ServiceEditDialog';
 import ServiceDetailDialog from './ServiceDetailDialog';
@@ -12,7 +12,7 @@ import ServiceArrangeDialog from './ServiceArrangeDialog';
 import FadingCoverImage from './FadingCoverImage';
 import { COLORS, FONTS } from '../constants/theme';
 import { useAuth } from '../contexts/AuthContext';
-import { cancelServiceRequest, fetchServices, registerForService } from '../lib/services';
+import { cancelServiceRequest, fetchServices, fetchPublicServices, registerForService } from '../lib/services';
 
 const CONTENT_MAX_WIDTH = 640;
 const CONTENT_HORIZONTAL_PADDING = 48;
@@ -46,11 +46,12 @@ export default function ServicesPage() {
   const [registrationsFor, setRegistrationsFor] = useState(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [arrangingSection, setArrangingSection] = useState(null);
+  const [authOpen, setAuthOpen] = useState(false);
 
   useEffect(() => {
-    if (!user) return;
     let cancelled = false;
-    fetchServices().then(({ services: list, error: loadError }) => {
+    setLoading(true);
+    (user ? fetchServices() : fetchPublicServices()).then(({ services: list, error: loadError }) => {
       if (cancelled) return;
       setServices(list);
       setError(loadError ? loadError.message || 'Could not load services.' : '');
@@ -61,13 +62,13 @@ export default function ServicesPage() {
     };
   }, [user]);
 
-  if (!user) {
-    return <SignInPrompt message="Sign in to view services." />;
-  }
-
   const selectedService = services.find((s) => s.id === selectedId) ?? null;
 
   const handleToggleRequest = async (service) => {
+    if (!user) {
+      setAuthOpen(true);
+      return;
+    }
     setError('');
     setWorkingId(service.id);
     const action = service.isRegistered ? cancelServiceRequest : registerForService;
@@ -124,7 +125,7 @@ export default function ServicesPage() {
 
       {!!error && <Text style={styles.error}>{error}</Text>}
 
-      {loading && <ActivityIndicator style={styles.loading} color={COLORS.textAccent} />}
+      {loading && <ActivityIndicator style={styles.loading} color={COLORS.grey300} />}
 
       {!loading &&
         SECTIONS.map((section) => {
@@ -214,6 +215,8 @@ export default function ServicesPage() {
         onClose={() => setArrangingSection(null)}
         onSaved={handleArrangeSaved}
       />
+
+      <AuthModal visible={authOpen} onClose={() => setAuthOpen(false)} />
     </View>
   );
 }
@@ -242,7 +245,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#f87171',
+    color: COLORS.grey100,
   },
   loading: {
     marginTop: 20,
@@ -326,6 +329,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 0.4,
     textTransform: 'uppercase',
-    color: '#16a34a',
+    color: COLORS.grey300,
   },
 });

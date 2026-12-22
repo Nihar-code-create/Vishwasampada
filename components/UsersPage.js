@@ -127,11 +127,11 @@ export default function UsersPage() {
                   </View>
                   {!!status && (
                     <View style={[styles.roleBadge, { backgroundColor: `${status.color}22` }]}>
-                      <Text style={[styles.roleBadgeText, { color: status.color }]}>{status.label}</Text>
+                      <Text style={styles.roleBadgeText}>{status.label}</Text>
                     </View>
                   )}
                   <View style={[styles.roleBadge, { backgroundColor: `${role.color}22` }]}>
-                    <Text style={[styles.roleBadgeText, { color: role.color }]}>{role.label}</Text>
+                    <Text style={styles.roleBadgeText}>{role.label}</Text>
                   </View>
                 </GlassSurface>
               </Pressable>
@@ -205,12 +205,12 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#f87171',
+    color: COLORS.grey100,
   },
   empty: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey500,
   },
   list: {
     gap: 10,
@@ -232,13 +232,13 @@ const styles = StyleSheet.create({
   cardEmail: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginTop: 2,
   },
   cardUsername: {
     fontFamily: FONTS.medium,
     fontSize: 11,
-    color: COLORS.textAccent,
+    color: COLORS.grey500,
     marginTop: 2,
   },
   roleBadge: {
@@ -249,5 +249,6 @@ const styles = StyleSheet.create({
   roleBadgeText: {
     fontFamily: FONTS.semiBold,
     fontSize: 11,
+    color: COLORS.grey100,
   },
 });

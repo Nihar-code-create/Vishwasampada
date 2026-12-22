@@ -196,7 +196,7 @@ export default function GiftUsersDialog({ visible, onClose }) {
                 <Avatar pfpNumber={selectedUser.pfp_number} pfpUrl={selectedUser.pfp_url} size={32} />
                 <Text style={styles.selectedText}>{selectedUser.full_name || selectedUser.email}</Text>
                 <Pressable onPress={() => setSelectedUser(null)} hitSlop={8}>
-                  <Ionicons name="close-circle" size={18} color="rgba(0,0,0,0.4)" />
+                  <Ionicons name="close-circle" size={18} color="rgba(255,255,255,0.4)" />
                 </Pressable>
               </View>
             ) : (
@@ -204,7 +204,7 @@ export default function GiftUsersDialog({ visible, onClose }) {
                 <TextInput
                   style={styles.input}
                   placeholder="Search users..."
-                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  placeholderTextColor="rgba(255,255,255,0.4)"
                   value={search}
                   onChangeText={setSearch}
                   autoCapitalize="none"
@@ -227,7 +227,7 @@ export default function GiftUsersDialog({ visible, onClose }) {
             <Pressable style={styles.input} onPress={() => setGiftTypeOpen((o) => !o)}>
               <View style={styles.rowBetween}>
                 <Text style={styles.rowText}>{giftType.label}</Text>
-                <Ionicons name={giftTypeOpen ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
+                <Ionicons name={giftTypeOpen ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(255,255,255,0.5)" />
               </View>
             </Pressable>
             {giftTypeOpen && (
@@ -254,7 +254,7 @@ export default function GiftUsersDialog({ visible, onClose }) {
                 <TextInput
                   style={styles.input}
                   placeholder="e.g. 250"
-                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  placeholderTextColor="rgba(255,255,255,0.4)"
                   keyboardType="number-pad"
                   value={quantity}
                   onChangeText={setQuantity}
@@ -269,7 +269,7 @@ export default function GiftUsersDialog({ visible, onClose }) {
                       {selectedContent.title}
                     </Text>
                     <Pressable onPress={resetContentFields} hitSlop={8}>
-                      <Ionicons name="close-circle" size={18} color="rgba(0,0,0,0.4)" />
+                      <Ionicons name="close-circle" size={18} color="rgba(255,255,255,0.4)" />
                     </Pressable>
                   </View>
                 ) : (
@@ -277,7 +277,7 @@ export default function GiftUsersDialog({ visible, onClose }) {
                     <TextInput
                       style={styles.input}
                       placeholder={`Search ${giftType.key}s...`}
-                      placeholderTextColor="rgba(0,0,0,0.4)"
+                      placeholderTextColor="rgba(255,255,255,0.4)"
                       value={contentSearch}
                       onChangeText={setContentSearch}
                     />
@@ -351,7 +351,7 @@ export default function GiftUsersDialog({ visible, onClose }) {
                         <TextInput
                           style={styles.input}
                           placeholder={originalPrice == null ? 'New price' : `Less than ₹${originalPrice}`}
-                          placeholderTextColor="rgba(0,0,0,0.4)"
+                          placeholderTextColor="rgba(255,255,255,0.4)"
                           keyboardType="decimal-pad"
                           value={discountPrice}
                           onChangeText={setDiscountPrice}
@@ -395,7 +395,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -414,13 +413,13 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 6,
   },
   input: {
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     paddingHorizontal: 14,
     fontFamily: FONTS.regular,
     fontSize: 14,
@@ -444,7 +443,7 @@ const styles = StyleSheet.create({
     gap: 10,
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     paddingHorizontal: 12,
     marginBottom: 14,
   },
@@ -458,7 +457,7 @@ const styles = StyleSheet.create({
     marginTop: -8,
     marginBottom: 14,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
     overflow: 'hidden',
   },
   suggestionRow: {
@@ -468,7 +467,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   suggestionText: {
     flex: 1,
@@ -487,7 +486,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
   },
   segmentButtonActive: {
     backgroundColor: COLORS.crimson,
@@ -508,19 +507,19 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   priceStrike: {
-    color: 'rgba(0,0,0,0.4)',
+    color: COLORS.grey500,
     textDecorationLine: 'line-through',
   },
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   success: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#166534',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   sendButton: {

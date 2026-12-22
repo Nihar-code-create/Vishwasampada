@@ -185,11 +185,11 @@ export default function ManageSchoolsDialog({ visible, onClose }) {
             </View>
 
             <View style={styles.searchRow}>
-              <Ionicons name="search-outline" size={16} color="rgba(0,0,0,0.4)" style={styles.searchIcon} />
+              <Ionicons name="search-outline" size={16} color="rgba(255,255,255,0.4)" style={styles.searchIcon} />
               <TextInput
                 style={styles.searchInput}
                 placeholder="Search schools..."
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor="rgba(255,255,255,0.4)"
                 value={search}
                 onChangeText={setSearch}
                 autoCapitalize="none"
@@ -200,7 +200,7 @@ export default function ManageSchoolsDialog({ visible, onClose }) {
               <Ionicons
                 name={addOpen ? 'remove-circle-outline' : 'add-circle-outline'}
                 size={16}
-                color={COLORS.textAccent}
+                color={COLORS.grey100}
               />
               <Text style={styles.addToggleText}>{addOpen ? 'Cancel' : 'Add School'}</Text>
             </Pressable>
@@ -210,21 +210,21 @@ export default function ManageSchoolsDialog({ visible, onClose }) {
                 <TextInput
                   style={styles.addInput}
                   placeholder="School name"
-                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  placeholderTextColor="rgba(255,255,255,0.4)"
                   value={newName}
                   onChangeText={setNewName}
                 />
                 <TextInput
                   style={styles.addInput}
                   placeholder="Area / address"
-                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  placeholderTextColor="rgba(255,255,255,0.4)"
                   value={newArea}
                   onChangeText={setNewArea}
                 />
                 <TextInput
                   style={styles.addInput}
                   placeholder="City (optional)"
-                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  placeholderTextColor="rgba(255,255,255,0.4)"
                   value={newCity}
                   onChangeText={setNewCity}
                 />
@@ -255,21 +255,21 @@ export default function ManageSchoolsDialog({ visible, onClose }) {
                         <TextInput
                           style={styles.addInput}
                           placeholder="School name"
-                          placeholderTextColor="rgba(0,0,0,0.4)"
+                          placeholderTextColor="rgba(255,255,255,0.4)"
                           value={editName}
                           onChangeText={setEditName}
                         />
                         <TextInput
                           style={styles.addInput}
                           placeholder="Area / address"
-                          placeholderTextColor="rgba(0,0,0,0.4)"
+                          placeholderTextColor="rgba(255,255,255,0.4)"
                           value={editArea}
                           onChangeText={setEditArea}
                         />
                         <TextInput
                           style={styles.addInput}
                           placeholder="City (optional)"
-                          placeholderTextColor="rgba(0,0,0,0.4)"
+                          placeholderTextColor="rgba(255,255,255,0.4)"
                           value={editCity}
                           onChangeText={setEditCity}
                         />
@@ -303,10 +303,10 @@ export default function ManageSchoolsDialog({ visible, onClose }) {
                           )}
                         </View>
                         <Pressable onPress={() => startEdit(school)} hitSlop={8} style={styles.rowActionButton}>
-                          <Ionicons name="pencil-outline" size={18} color={COLORS.textAccent} />
+                          <Ionicons name="pencil-outline" size={18} color={COLORS.grey300} />
                         </Pressable>
                         <Pressable onPress={() => setDeleteTarget(school)} hitSlop={8} style={styles.rowActionButton}>
-                          <Ionicons name="trash-outline" size={18} color="#b91c1c" />
+                          <Ionicons name="trash-outline" size={18} color={COLORS.grey100} />
                         </Pressable>
                       </View>
                     )}
@@ -319,7 +319,7 @@ export default function ManageSchoolsDialog({ visible, onClose }) {
                               {a.alias}
                             </Text>
                             <Pressable onPress={() => handleRemoveAlias(school.id, a.id)} hitSlop={6}>
-                              <Ionicons name="close" size={12} color="rgba(0,0,0,0.5)" />
+                              <Ionicons name="close" size={12} color="rgba(255,255,255,0.5)" />
                             </Pressable>
                           </View>
                         ))}
@@ -330,7 +330,7 @@ export default function ManageSchoolsDialog({ visible, onClose }) {
                       <TextInput
                         style={styles.aliasInput}
                         placeholder="Add alternative name..."
-                        placeholderTextColor="rgba(0,0,0,0.4)"
+                        placeholderTextColor="rgba(255,255,255,0.4)"
                         value={aliasDrafts[school.id] || ''}
                         onChangeText={(text) => setAliasDrafts((prev) => ({ ...prev, [school.id]: text }))}
                         onSubmitEditing={() => handleAddAlias(school.id)}
@@ -341,9 +341,9 @@ export default function ManageSchoolsDialog({ visible, onClose }) {
                         disabled={savingAliasFor === school.id || !(aliasDrafts[school.id] || '').trim()}
                       >
                         {savingAliasFor === school.id ? (
-                          <ActivityIndicator size="small" color="#1c1408" />
+                          <ActivityIndicator size="small" color={COLORS.grey100} />
                         ) : (
-                          <Ionicons name="add" size={16} color="#1c1408" />
+                          <Ionicons name="add" size={16} color={COLORS.grey100} />
                         )}
                       </Pressable>
                     </View>
@@ -385,7 +385,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -406,9 +405,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     height: 42,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.15)',
+    borderColor: 'rgba(255,255,255,0.15)',
     paddingHorizontal: 12,
     marginBottom: 10,
   },
@@ -432,22 +431,22 @@ const styles = StyleSheet.create({
   addToggleText: {
     fontFamily: FONTS.semiBold,
     fontSize: 13,
-    color: COLORS.textAccent,
+    color: COLORS.grey100,
   },
   addForm: {
     gap: 8,
     marginBottom: 14,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.03)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
   },
   addInput: {
     height: 42,
     borderRadius: 10,
     paddingHorizontal: 12,
-    backgroundColor: '#ffffff',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.15)',
+    borderColor: 'rgba(255,255,255,0.15)',
     fontFamily: FONTS.regular,
     fontSize: 13,
     color: COLORS.textPrimary,
@@ -470,7 +469,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   loading: {
@@ -482,7 +481,7 @@ const styles = StyleSheet.create({
   schoolCard: {
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.08)',
+    borderBottomColor: COLORS.glassBorder2,
     gap: 8,
   },
   schoolRow: {
@@ -505,7 +504,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   editForm: {
     gap: 8,
@@ -520,7 +519,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
   },
   editCancelText: {
     fontFamily: FONTS.semiBold,
@@ -542,7 +541,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     paddingHorizontal: 10,
     borderRadius: 999,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: 'rgba(255,255,255,0.08)',
     maxWidth: 220,
   },
   aliasChipText: {
@@ -559,9 +558,9 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 10,
     paddingHorizontal: 12,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.1)',
+    borderColor: 'rgba(255,255,255,0.12)',
     fontFamily: FONTS.regular,
     fontSize: 12,
     color: COLORS.textPrimary,
@@ -572,13 +571,13 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: 'rgba(255,255,255,0.08)',
   },
   empty: {
     paddingVertical: 20,
     textAlign: 'center',
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
 });

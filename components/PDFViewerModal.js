@@ -209,7 +209,7 @@ const styles = StyleSheet.create({
   errorText: {
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: '#f87171',
+    color: COLORS.grey100,
     textAlign: 'center',
   },
 });

@@ -86,7 +86,7 @@ export default function RevenueDialog({ visible, onClose }) {
                     </Text>
                   </View>
                   <Text style={styles.rowValue}>{formatInr(cat.paidTotal)}</Text>
-                  <Ionicons name="chevron-forward" size={18} color="rgba(0,0,0,0.35)" />
+                  <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.35)" />
                 </Pressable>
               ))}
 
@@ -125,7 +125,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     maxHeight: '80%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -152,7 +151,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
   totalCard: {
     alignItems: 'center',
@@ -166,7 +165,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey300,
     marginBottom: 4,
   },
   totalValue: {
@@ -180,7 +179,7 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 12,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.08)',
+    borderTopColor: COLORS.glassBorder2,
   },
   rowTextWrap: {
     flex: 1,
@@ -193,7 +192,7 @@ const styles = StyleSheet.create({
   rowSub: {
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginTop: 2,
   },
   rowValue: {
@@ -205,7 +204,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 11,
     lineHeight: 16,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
     marginTop: 14,
   },
 });

@@ -133,14 +133,14 @@ export default function AwsUsageDialog({ visible, onClose }) {
                 </View>
               </View>
 
-              <View style={[styles.remainingCard, { backgroundColor: remainingPositive ? 'rgba(22,101,52,0.08)' : 'rgba(185,28,28,0.08)' }]}>
+              <View style={[styles.remainingCard, { backgroundColor: remainingPositive ? 'rgba(22,163,74,0.12)' : 'rgba(229,72,77,0.12)' }]}>
                 <Text style={styles.remainingLabel}>
                   {remainingPositive ? 'Left in this month’s budget' : 'Over this month’s budget'}
                 </Text>
-                <Text style={[styles.remainingValue, { color: remainingPositive ? '#166534' : '#b91c1c' }]}>
+                <Text style={[styles.remainingValue, { color: remainingPositive ? '#86efac' : '#ff8b8b' }]}>
                   {formatUsd(Math.abs(usage.remainingUsd))}
                 </Text>
-                <Text style={[styles.remainingSub, { color: remainingPositive ? '#166534' : '#b91c1c' }]}>
+                <Text style={[styles.remainingSub, { color: remainingPositive ? '#86efac' : '#ff8b8b' }]}>
                   {formatInr(Math.abs(usage.remainingInr))}
                 </Text>
               </View>
@@ -149,7 +149,7 @@ export default function AwsUsageDialog({ visible, onClose }) {
               <TextInput
                 style={styles.input}
                 placeholder="e.g. 50"
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor="rgba(255,255,255,0.35)"
                 keyboardType="decimal-pad"
                 value={budgetInput}
                 onChangeText={setBudgetInput}
@@ -188,7 +188,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -215,7 +214,7 @@ const styles = StyleSheet.create({
   helperText: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.grey300,
     marginBottom: 16,
   },
   statsRow: {
@@ -228,7 +227,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.05)',
+    backgroundColor: COLORS.glassTop,
   },
   statValue: {
     fontFamily: FONTS.bold,
@@ -238,7 +237,7 @@ const styles = StyleSheet.create({
   statLabel: {
     fontFamily: FONTS.medium,
     fontSize: 10,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     textAlign: 'center',
     marginTop: 4,
   },
@@ -252,7 +251,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.semiBold,
     fontSize: 11,
     letterSpacing: 0.4,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.grey300,
     marginBottom: 6,
   },
   remainingValue: {
@@ -267,13 +266,13 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 6,
   },
   input: {
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     fontFamily: FONTS.regular,
     fontSize: 14,
@@ -283,13 +282,13 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   success: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#166534',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   saveButton: {
@@ -308,7 +307,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.4)',
+    color: COLORS.grey500,
     textAlign: 'center',
   },
 });

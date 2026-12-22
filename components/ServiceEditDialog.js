@@ -187,7 +187,7 @@ export default function ServiceEditDialog({ visible, service, onClose, onSaved, 
               <TextInput
                 style={styles.input}
                 placeholder="Title"
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor={COLORS.grey500}
                 value={title}
                 onChangeText={setTitle}
               />
@@ -195,7 +195,7 @@ export default function ServiceEditDialog({ visible, service, onClose, onSaved, 
               <TextInput
                 style={[styles.input, styles.multiline]}
                 placeholder="Description"
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor={COLORS.grey500}
                 multiline
                 value={description}
                 onChangeText={setDescription}
@@ -300,7 +300,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -322,7 +321,7 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontFamily: FONTS.regular,
@@ -337,14 +336,14 @@ const styles = StyleSheet.create({
   formatHint: {
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.4)',
+    color: COLORS.grey500,
     marginBottom: 10,
   },
   previewBox: {
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.1)',
+    borderColor: COLORS.glassBorder2,
     padding: 12,
     marginBottom: 10,
   },
@@ -353,7 +352,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 0.8,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.4)',
+    color: COLORS.grey500,
     marginBottom: 6,
   },
   previewText: {
@@ -368,7 +367,7 @@ const styles = StyleSheet.create({
     gap: 10,
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.15)',
+    borderColor: COLORS.glassBorder2,
     borderStyle: 'dashed',
     paddingHorizontal: 10,
     paddingVertical: 8,
@@ -377,7 +376,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 8,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -395,7 +394,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
   },
   footer: {
     paddingTop: 12,
@@ -403,7 +402,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   saveButton: {
@@ -424,13 +423,13 @@ const styles = StyleSheet.create({
     marginTop: 16,
     paddingTop: 14,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.08)',
+    borderTopColor: COLORS.glassBorder2,
     alignItems: 'center',
   },
   deleteLink: {
     fontFamily: FONTS.bold,
     fontSize: 14,
-    color: '#dc2626',
+    color: COLORS.grey100,
   },
   dangerPanel: {
     width: '100%',
@@ -439,7 +438,7 @@ const styles = StyleSheet.create({
   dangerText: {
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 12,
   },
   dangerActions: {
@@ -455,7 +454,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 13,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   cancelButtonText: {
     fontFamily: FONTS.bold,

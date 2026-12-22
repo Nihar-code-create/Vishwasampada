@@ -62,15 +62,15 @@ export default function BookDetailDialog({
 
           <View style={styles.adminActions}>
             <Pressable style={styles.adminActionButton} onPress={() => shareBook(book)} hitSlop={8}>
-              <Ionicons name="share-social-outline" size={16} color="rgba(0,0,0,0.6)" />
+              <Ionicons name="share-social-outline" size={16} color={COLORS.grey300} />
             </Pressable>
             {isAdmin && (
               <>
                 <Pressable style={styles.adminActionButton} onPress={() => onEdit(book)} hitSlop={8}>
-                  <Ionicons name="pencil-outline" size={16} color="rgba(0,0,0,0.6)" />
+                  <Ionicons name="pencil-outline" size={16} color={COLORS.grey300} />
                 </Pressable>
                 <Pressable style={styles.adminActionButton} onPress={() => setConfirmDeleteOpen(true)} hitSlop={8}>
-                  <Ionicons name="trash-outline" size={16} color="#b91c1c" />
+                  <Ionicons name="trash-outline" size={16} color="#ff8b8b" />
                 </Pressable>
               </>
             )}
@@ -178,7 +178,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -193,7 +192,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   adminActions: {
     position: 'absolute',
@@ -209,7 +208,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   cover: {
     width: 140,
@@ -217,7 +216,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignSelf: 'center',
     marginBottom: 16,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   coverImage: {
     borderRadius: 16,
@@ -232,7 +231,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     textAlign: 'center',
   },
   badge: {
@@ -255,14 +254,14 @@ const styles = StyleSheet.create({
   },
   badgeStrike: {
     textDecorationLine: 'line-through',
-    color: 'rgba(0,0,0,0.4)',
+    color: COLORS.grey500,
   },
   description: {
     marginTop: 14,
     fontFamily: FONTS.regular,
     fontSize: 13,
     lineHeight: 19,
-    color: 'rgba(0,0,0,0.65)',
+    color: COLORS.grey300,
   },
   metaRow: {
     flexDirection: 'row',
@@ -274,7 +273,7 @@ const styles = StyleSheet.create({
   meta: {
     fontFamily: FONTS.medium,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
   actionButton: {
     marginTop: 18,
@@ -294,7 +293,7 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 14,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.15)',
+    borderColor: COLORS.glassBorder2,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -69,7 +69,7 @@ function LocationField({ label, value, onChangeText, onFocus, active, suggestion
       <TextInput
         style={[styles.input, styles.locationInput, { fontFamily: fonts.regular }, !editable && styles.inputDisabled]}
         placeholder={label}
-        placeholderTextColor="rgba(0,0,0,0.4)"
+        placeholderTextColor="rgba(255,255,255,0.35)"
         value={value}
         onChangeText={onChangeText}
         onFocus={onFocus}
@@ -105,7 +105,7 @@ function OccupationField({ value, open, onToggle, onSelect }) {
         <Text style={[selected ? styles.occupationValueText : styles.occupationPlaceholder, { fontFamily: fonts.regular }]}>
           {selected ? t(`occupations.${selected.labelKey}`) : t('auth.occupationPlaceholder')}
         </Text>
-        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(0,0,0,0.5)" />
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color={COLORS.grey500} />
       </Pressable>
       {open && (
         <View style={styles.suggestions}>
@@ -162,7 +162,7 @@ function TutorIdPhotoField({ photo, onPick, error }) {
           <Image source={{ uri: photo.uri }} style={styles.tutorPhotoPreview} resizeMode="cover" />
         ) : (
           <View style={styles.tutorPhotoPlaceholder}>
-            <Ionicons name="camera-outline" size={22} color="rgba(0,0,0,0.4)" />
+            <Ionicons name="camera-outline" size={22} color={COLORS.grey500} />
             <Text style={[styles.tutorPhotoPlaceholderText, { fontFamily: fonts.regular }]}>{t('auth.tutorIdTapToUpload')}</Text>
           </View>
         )}
@@ -504,7 +504,7 @@ export default function AuthModal({ visible, onClose }) {
               <TextInput
                 style={[styles.input, { fontFamily: fonts.regular }]}
                 placeholder={t('auth.fullNamePlaceholder')}
-                placeholderTextColor="rgba(0,0,0,0.4)"
+                placeholderTextColor="rgba(255,255,255,0.35)"
                 value={form.fullName}
                 onChangeText={update('fullName')}
                 onFocus={() => setActiveField(null)}
@@ -514,7 +514,7 @@ export default function AuthModal({ visible, onClose }) {
             <TextInput
               style={[styles.input, { fontFamily: fonts.regular }]}
               placeholder={t('auth.emailPlaceholder')}
-              placeholderTextColor="rgba(0,0,0,0.4)"
+              placeholderTextColor="rgba(255,255,255,0.35)"
               autoCapitalize="none"
               keyboardType="email-address"
               value={form.email}
@@ -541,7 +541,7 @@ export default function AuthModal({ visible, onClose }) {
                 <TextInput
                   style={[styles.input, { fontFamily: fonts.regular }]}
                   placeholder={t('auth.mobileNumberPlaceholder')}
-                  placeholderTextColor="rgba(0,0,0,0.4)"
+                  placeholderTextColor="rgba(255,255,255,0.35)"
                   keyboardType="phone-pad"
                   value={form.mobileNumber}
                   onChangeText={update('mobileNumber')}
@@ -619,7 +619,7 @@ export default function AuthModal({ visible, onClose }) {
                     <TextInput
                       style={[styles.input, { fontFamily: fonts.regular }]}
                       placeholder={t('auth.classPlaceholder')}
-                      placeholderTextColor="rgba(0,0,0,0.4)"
+                      placeholderTextColor="rgba(255,255,255,0.35)"
                       value={form.schoolClass}
                       onChangeText={update('schoolClass')}
                       onFocus={() => {
@@ -630,7 +630,7 @@ export default function AuthModal({ visible, onClose }) {
                     <TextInput
                       style={[styles.input, { fontFamily: fonts.regular }]}
                       placeholder={t('auth.rollNumberPlaceholder')}
-                      placeholderTextColor="rgba(0,0,0,0.4)"
+                      placeholderTextColor="rgba(255,255,255,0.35)"
                       value={form.rollNumber}
                       onChangeText={update('rollNumber')}
                       onFocus={() => {
@@ -719,7 +719,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '85%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -748,7 +747,7 @@ const styles = StyleSheet.create({
   },
   tabs: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     borderRadius: 12,
     padding: 4,
     marginBottom: 16,
@@ -762,7 +761,7 @@ const styles = StyleSheet.create({
   tabText: {
     fontFamily: FONTS.semiBold,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   tabTextActive: {
     color: COLORS.textPrimary,
@@ -773,7 +772,7 @@ const styles = StyleSheet.create({
   input: {
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     paddingHorizontal: 14,
     fontFamily: FONTS.regular,
     fontSize: 14,
@@ -792,14 +791,14 @@ const styles = StyleSheet.create({
   suggestions: {
     marginTop: 4,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: COLORS.bgElevated2,
     overflow: 'hidden',
   },
   suggestionRow: {
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0,0,0,0.06)',
+    borderBottomColor: COLORS.glassBorder2,
   },
   suggestionText: {
     fontFamily: FONTS.regular,
@@ -823,7 +822,7 @@ const styles = StyleSheet.create({
   occupationPlaceholder: {
     fontFamily: FONTS.regular,
     fontSize: 14,
-    color: 'rgba(0,0,0,0.4)',
+    color: COLORS.grey500,
   },
   tutorPhotoField: {
     marginBottom: 10,
@@ -831,13 +830,13 @@ const styles = StyleSheet.create({
   tutorPhotoLabel: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.grey300,
     marginBottom: 6,
   },
   tutorPhotoBox: {
     height: 140,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
     overflow: 'hidden',
   },
   tutorPhotoPreview: {
@@ -853,13 +852,13 @@ const styles = StyleSheet.create({
   tutorPhotoPlaceholderText: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.4)',
+    color: COLORS.grey500,
   },
   tutorPhotoHint: {
     marginTop: 6,
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
   },
   agreementRow: {
     flexDirection: 'row',
@@ -873,7 +872,7 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.3)',
+    borderColor: COLORS.glassBorder2,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 1,
@@ -887,10 +886,10 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 12,
     lineHeight: 17,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
   },
   agreementLink: {
-    color: COLORS.textAccent,
+    color: COLORS.grey100,
     textDecorationLine: 'underline',
   },
   footer: {
@@ -902,13 +901,13 @@ const styles = StyleSheet.create({
   birthdaySubtitle: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
     marginBottom: 18,
   },
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   forgotLink: {
@@ -918,7 +917,7 @@ const styles = StyleSheet.create({
   forgotLinkText: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.45)',
+    color: COLORS.grey500,
     textDecorationLine: 'underline',
   },
   submitButton: {

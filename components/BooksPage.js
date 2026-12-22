@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import GlassSurface from './GlassSurface';
-import SignInPrompt from './SignInPrompt';
+import AuthModal from './AuthModal';
 import BookUploadDialog from './BookUploadDialog';
 import BookEditDialog from './BookEditDialog';
 import BookDetailDialog from './BookDetailDialog';
 import MediaCategoryRow from './MediaCategoryRow';
+import BundleShelf from './BundleShelf';
 import ManageCategoriesDialog from './ManageCategoriesDialog';
 import PDFViewerModal from './PDFViewerModal';
 import FadingCoverImage from './FadingCoverImage';
@@ -20,6 +21,7 @@ import {
   deleteBook,
   downloadBook as downloadBookApi,
   fetchBooks,
+  fetchPublicBooks,
   openBook as openBookApi,
   renameBookCategory,
   verifyBookDownloadPlayPurchase,
@@ -89,6 +91,7 @@ export default function BooksPage({ autoOpenBookId, onAutoOpenHandled, onExitRea
   const [viewingBook, setViewingBook] = useState(null);
   const [editingBook, setEditingBook] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
 
   // Browsing state: either the row-based overview, or "See All" for one
   // category (NEW_BOOKS_KEY is the synthetic "New Books" category). Each
@@ -98,9 +101,9 @@ export default function BooksPage({ autoOpenBookId, onAutoOpenHandled, onExitRea
   const [categoryQuery, setCategoryQuery] = useState('');
 
   useEffect(() => {
-    if (!user) return;
     let cancelled = false;
-    fetchBooks().then(({ books: list, error: loadError }) => {
+    setLoading(true);
+    (user ? fetchBooks() : fetchPublicBooks()).then(({ books: list, error: loadError }) => {
       if (cancelled) return;
       setBooks(list);
       setError(loadError ? loadError.message || 'Could not load books.' : '');
@@ -131,13 +134,13 @@ export default function BooksPage({ autoOpenBookId, onAutoOpenHandled, onExitRea
     return map;
   }, [books, categories]);
 
-  if (!user) {
-    return <SignInPrompt message="Sign in to read e-books." />;
-  }
-
   const selectedBook = books.find((b) => b.id === selectedId) ?? null;
 
   const handleRead = async (book) => {
+    if (!user) {
+      setAuthOpen(true);
+      return;
+    }
     setError('');
     setOpeningId(book.id);
     const { url, error: openError } = await openBookApi(book.id);
@@ -170,6 +173,10 @@ export default function BooksPage({ autoOpenBookId, onAutoOpenHandled, onExitRea
   // content bought inside the app. A book is a permanent unlock, so the
   // purchase is acknowledged rather than consumed (consumable: false).
   const handleBuy = async (book) => {
+    if (!user) {
+      setAuthOpen(true);
+      return;
+    }
     setError('');
     setOpeningId(book.id);
 
@@ -196,6 +203,10 @@ export default function BooksPage({ autoOpenBookId, onAutoOpenHandled, onExitRea
   // (rather than the in-app viewer, or handing the URL to the browser) —
   // the whole point of having paid the download price.
   const handleDownload = async (book) => {
+    if (!user) {
+      setAuthOpen(true);
+      return;
+    }
     setError('');
     setDownloadingId(book.id);
     const { url, error: downloadError } = await downloadBookApi(book.id);
@@ -218,6 +229,10 @@ export default function BooksPage({ autoOpenBookId, onAutoOpenHandled, onExitRea
   };
 
   const handleBuyDownload = async (book) => {
+    if (!user) {
+      setAuthOpen(true);
+      return;
+    }
     setError('');
     setDownloadingId(book.id);
 
@@ -326,7 +341,7 @@ export default function BooksPage({ autoOpenBookId, onAutoOpenHandled, onExitRea
 
       {!!error && <Text style={styles.error}>{error}</Text>}
 
-      {loading && <ActivityIndicator style={styles.loading} color={COLORS.textAccent} />}
+      {loading && <ActivityIndicator style={styles.loading} color={COLORS.grey300} />}
 
       {!loading && activeCategory && (
         <ScrollView showsVerticalScrollIndicator={false}>
@@ -368,6 +383,7 @@ export default function BooksPage({ autoOpenBookId, onAutoOpenHandled, onExitRea
             </GlassSurface>
           ) : (
             <>
+              <BundleShelf onOpenBook={(bookId) => setSelectedId(bookId)} />
               <MediaCategoryRow
                 title="New Books"
                 items={newBooks}
@@ -432,6 +448,8 @@ export default function BooksPage({ autoOpenBookId, onAutoOpenHandled, onExitRea
           onExitReader();
         }}
       />
+
+      <AuthModal visible={authOpen} onClose={() => setAuthOpen(false)} />
     </View>
   );
 }
@@ -513,7 +531,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#f87171',
+    color: COLORS.grey100,
   },
   loading: {
     marginTop: 20,
@@ -561,6 +579,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontFamily: FONTS.medium,
     fontSize: 11,
-    color: COLORS.textAccent,
+    color: COLORS.grey100,
   },
 });

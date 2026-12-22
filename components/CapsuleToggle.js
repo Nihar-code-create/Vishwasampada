@@ -21,7 +21,7 @@ export default function CapsuleToggle({ value, onValueChange, disabled = false }
   }, [value, progress]);
 
   const trackStyle = useAnimatedStyle(() => ({
-    backgroundColor: progress.value > 0.5 ? COLORS.textAccent : 'rgba(0,0,0,0.18)',
+    backgroundColor: progress.value > 0.5 ? COLORS.textAccent : COLORS.glassTop,
   }));
 
   const thumbStyle = useAnimatedStyle(() => ({

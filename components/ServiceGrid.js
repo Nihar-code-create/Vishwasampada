@@ -10,6 +10,7 @@ const SERVICES = [
   { key: 'videos', title: 'Videos', icon: 'film-outline' },
   { key: 'gallery', title: 'Gallery', icon: 'images-outline' },
   { key: 'services', title: 'Services', icon: 'briefcase-outline' },
+  { key: 'events', title: 'Events', icon: 'calendar-outline' },
   { key: 'notifications', title: 'Notices', icon: 'notifications-outline' },
   { key: 'more', title: 'More', icon: 'ellipsis-horizontal-circle-outline' },
 ];
@@ -42,7 +43,7 @@ export default function ServiceGrid({ onNavigate }) {
                 <GlassSurface contentStyle={styles.cardContent} radius={18}>
                   <View style={styles.touchArea}>
                     <View style={styles.iconWrap}>
-                      <Ionicons name={service.icon} size={26} color={COLORS.crimson} />
+                      <Ionicons name={service.icon} size={26} color={COLORS.grey100} />
                       {service.key === 'notifications' && unreadCount > 0 && (
                         <View style={styles.badge}>
                           <Text style={styles.badgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>

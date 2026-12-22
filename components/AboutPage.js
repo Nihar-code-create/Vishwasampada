@@ -115,7 +115,7 @@ export default function AboutPage() {
           {FEATURES.map((feature) => (
             <View key={feature.title} style={styles.featureRow}>
               <View style={styles.featureIconWrap}>
-                <Ionicons name={feature.icon} size={18} color={COLORS.crimson} />
+                <Ionicons name={feature.icon} size={18} color={COLORS.grey300} />
               </View>
               <View style={styles.featureTextWrap}>
                 <Text style={styles.featureTitle}>{feature.title}</Text>
@@ -134,7 +134,7 @@ export default function AboutPage() {
             style={[styles.legalRow, index > 0 && styles.legalRowDivider]}
             onPress={() => openLink(item.url)}
           >
-            <Ionicons name={item.icon} size={18} color={COLORS.crimson} />
+            <Ionicons name={item.icon} size={18} color={COLORS.grey300} />
             <Text style={styles.legalText}>{item.title}</Text>
             <Ionicons name="chevron-forward" size={16} color={COLORS.mutedInk} />
           </Pressable>
@@ -181,7 +181,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.semiBold,
     fontSize: 11,
     letterSpacing: 1.2,
-    color: COLORS.labelPink,
+    color: COLORS.grey500,
   },
   makerName: {
     fontFamily: FONTS.extraBold,
@@ -203,7 +203,7 @@ const styles = StyleSheet.create({
   },
   link: {
     fontFamily: FONTS.semiBold,
-    color: COLORS.crimson,
+    color: COLORS.grey100,
     textDecorationLine: 'underline',
   },
   contactButton: {

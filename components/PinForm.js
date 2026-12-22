@@ -41,7 +41,7 @@ export default function PinForm({ mode = 'verify', subtitle, onSubmit }) {
       <TextInput
         style={styles.pinInput}
         placeholder="••••••"
-        placeholderTextColor="rgba(0,0,0,0.3)"
+        placeholderTextColor="rgba(255,255,255,0.3)"
         value={pin}
         onChangeText={(text) => setPin(text.replace(/[^0-9]/g, '').slice(0, 6))}
         keyboardType="number-pad"
@@ -56,7 +56,7 @@ export default function PinForm({ mode = 'verify', subtitle, onSubmit }) {
           <TextInput
             style={styles.pinInput}
             placeholder="••••••"
-            placeholderTextColor="rgba(0,0,0,0.3)"
+            placeholderTextColor="rgba(255,255,255,0.3)"
             value={confirmPin}
             onChangeText={(text) => setConfirmPin(text.replace(/[^0-9]/g, '').slice(0, 6))}
             keyboardType="number-pad"
@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
   subtitle: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
     marginBottom: 14,
   },
   label: {
@@ -96,15 +96,15 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 6,
   },
   pinInput: {
     height: 50,
     borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: COLORS.glassTop,
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: COLORS.glassBorder2,
     paddingHorizontal: 14,
     fontFamily: FONTS.semiBold,
     fontSize: 20,
@@ -116,7 +116,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 8,
   },
   submitButton: {

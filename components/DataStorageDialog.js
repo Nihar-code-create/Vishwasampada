@@ -101,7 +101,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -120,7 +119,7 @@ const styles = StyleSheet.create({
   helperText: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.55)',
+    color: COLORS.grey300,
     marginBottom: 16,
   },
   statsRow: {
@@ -133,7 +132,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.05)',
+    backgroundColor: COLORS.glassTop,
   },
   statValue: {
     fontFamily: FONTS.bold,
@@ -143,7 +142,7 @@ const styles = StyleSheet.create({
   statLabel: {
     fontFamily: FONTS.medium,
     fontSize: 10,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     textAlign: 'center',
     marginTop: 4,
   },
@@ -152,15 +151,15 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(220,38,38,0.1)',
+    backgroundColor: 'rgba(229,72,77,0.14)',
   },
   clearButtonText: {
     fontFamily: FONTS.bold,
     fontSize: 14,
-    color: '#dc2626',
+    color: COLORS.grey100,
   },
   clearButtonTextDisabled: {
-    color: 'rgba(0,0,0,0.35)',
+    color: COLORS.grey700,
   },
   confirmPanel: {
     gap: 4,
@@ -168,7 +167,7 @@ const styles = StyleSheet.create({
   confirmText: {
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 12,
   },
   confirmActions: {
@@ -184,7 +183,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 13,
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: COLORS.glassTop,
   },
   cancelButtonText: {
     fontFamily: FONTS.bold,

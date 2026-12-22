@@ -74,7 +74,7 @@ export default function ConsultRequestDetailDialog({ visible, request, onClose, 
 
             <Pressable style={styles.clearButton} onPress={handleClear} disabled={clearing}>
               {clearing ? (
-                <ActivityIndicator color="#b91c1c" />
+                <ActivityIndicator color={COLORS.grey100} />
               ) : (
                 <Text style={styles.clearButtonText}>Clear Request</Text>
               )}
@@ -105,7 +105,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     maxHeight: '80%',
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -138,7 +137,7 @@ const styles = StyleSheet.create({
   identityMeta: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginTop: 2,
   },
   body: {
@@ -150,12 +149,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 8,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.08)',
+    borderTopColor: COLORS.glassBorder2,
   },
   detailLabel: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
   },
   detailValue: {
     flex: 1,
@@ -171,7 +170,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 6,
   },
   problemText: {
@@ -188,11 +187,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
-    borderColor: 'rgba(185,28,28,0.4)',
+    borderColor: 'rgba(255,139,139,0.4)',
   },
   clearButtonText: {
     fontFamily: FONTS.semiBold,
     fontSize: 14,
-    color: '#b91c1c',
+    color: COLORS.grey100,
   },
 });

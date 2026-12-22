@@ -89,7 +89,7 @@ export default function DirectorDetailsDialog({ visible, initialDisplayName, ini
             <TextInput
               style={styles.input}
               placeholder="e.g. Mrs. Kavitha Rao"
-              placeholderTextColor="rgba(0,0,0,0.4)"
+              placeholderTextColor="rgba(255,255,255,0.4)"
               value={displayName}
               onChangeText={setDisplayName}
               autoFocus
@@ -99,7 +99,7 @@ export default function DirectorDetailsDialog({ visible, initialDisplayName, ini
             <TextInput
               style={styles.input}
               placeholder="e.g. Vishwa Sampada Public School"
-              placeholderTextColor="rgba(0,0,0,0.4)"
+              placeholderTextColor="rgba(255,255,255,0.4)"
               value={schoolName}
               onChangeText={setSchoolName}
             />
@@ -137,7 +137,6 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#ffffff',
   },
   cardContent: {
     padding: 20,
@@ -156,7 +155,7 @@ const styles = StyleSheet.create({
   subtitle: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: 'rgba(0,0,0,0.6)',
+    color: COLORS.grey300,
     marginBottom: 16,
   },
   label: {
@@ -164,15 +163,15 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1,
     textTransform: 'uppercase',
-    color: 'rgba(0,0,0,0.5)',
+    color: COLORS.grey500,
     marginBottom: 6,
   },
   input: {
     height: 46,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.04)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1.5,
-    borderColor: 'rgba(0,0,0,0.18)',
+    borderColor: 'rgba(255,255,255,0.18)',
     paddingHorizontal: 14,
     fontFamily: FONTS.regular,
     fontSize: 14,
@@ -182,7 +181,7 @@ const styles = StyleSheet.create({
   error: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#b91c1c',
+    color: COLORS.grey100,
     marginBottom: 10,
   },
   saveButton: {
